@@ -16,8 +16,14 @@ export async function api<T = unknown>(
     r = await fetch("/api" + url, {
       method,
       credentials: "same-origin",
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      headers:
+        body instanceof Blob
+          ? { "Content-Type": body.type }
+          : body
+            ? { "Content-Type": "application/json" }
+            : {},
+      body:
+        body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, "Cannot reach server");
@@ -33,6 +39,7 @@ export type User = {
   admin: number;
   active: number;
   role?: string;
+  photo_revision?: string | null;
 };
 export type Workspace = { id: string; name: string; role: string };
 export type Project = {
@@ -43,6 +50,8 @@ export type Project = {
   description: string;
   color: string;
   archived: number;
+  restricted: boolean;
+  member_ids: string[];
 };
 export type Task = {
   id: string;
@@ -53,6 +62,7 @@ export type Task = {
   status: string;
   priority: string;
   assignee_id: string | null;
+  assignee_ids: string[];
   sprint_id: string | null;
   module_id: string | null;
   parent_id: string | null;
@@ -62,6 +72,8 @@ export type Task = {
   recurrence: "none" | "daily" | "weekly" | "monthly";
   version: number;
   created_at: string;
+  created_by: string;
+  created_by_name: string | null;
 };
 export type Sprint = {
   capacity: number;
@@ -93,6 +105,7 @@ export type Activity = {
 };
 export type Comment = {
   id: string;
+  user_id: string;
   name: string;
   body: string;
   created_at: string;
