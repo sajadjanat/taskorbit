@@ -27,16 +27,21 @@ async function fixture(t, mailer = null) {
     rmSync(dir, { recursive: true, force: true });
   });
   async function req(url, method = "GET", body, as = "owner") {
+    const raw = body instanceof Blob;
     const response = await fetch(base + "/api" + url, {
       method,
       headers: {
         Origin: "https://tasks.example.test",
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body
+          ? { "Content-Type": raw ? body.type : "application/json" }
+          : {}),
         ...(cookies.has(as) ? { Cookie: cookies.get(as) } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: raw ? body : body ? JSON.stringify(body) : undefined,
     });
-    const data = await response.json();
+    const data = response.headers.get("content-type")?.startsWith("image/")
+      ? Buffer.from(await response.arrayBuffer())
+      : await response.json();
     const cookie = response.headers.get("set-cookie");
     if (cookie) cookies.set(as, cookie.split(";")[0]);
     return { status: response.status, data };
@@ -92,6 +97,121 @@ async function fixture(t, mailer = null) {
     user,
   };
 }
+
+test("restricted projects gate search, tasks, joining and existing assignments", async (t) => {
+  const f = await fixture(t);
+  const alice = await f.user("alice", "member");
+  const bob = await f.user("bob", "member");
+  const viewer = await f.user("view", "viewer");
+  await f.user("manager", "admin");
+  const projectUrl = `/projects/${f.project.id}`;
+  const listUrl = `/workspaces/${f.workspace.id}/projects`;
+  const task = await f.ok(projectUrl + "/tasks", "POST", {
+    title: "Confidential deliverable",
+    assignee_id: alice.id,
+  });
+  assert.equal(task.created_by, f.owner.id);
+  assert.equal(task.created_by_name, f.owner.name);
+  assert.match(task.created_at, /^\d{4}-\d{2}-\d{2}/);
+  const taskUrl = `/tasks/${task.id}`;
+  const joined = await f.ok(taskUrl + "/join", "POST", undefined, "bob");
+  assert.equal(joined.assignee_id, alice.id);
+  assert.deepEqual(joined.assignee_ids, [alice.id, bob.id]);
+  assert.equal(
+    (await f.ok(taskUrl + "/join", "POST", undefined, "bob")).version,
+    joined.version,
+  );
+  assert.equal(
+    (
+      await f.req(
+        projectUrl,
+        "PUT",
+        { ...f.project, archived: false, restricted: true },
+        "alice",
+      )
+    ).status,
+    403,
+  );
+  await f.ok(
+    projectUrl,
+    "PUT",
+    {
+      ...f.project,
+      archived: false,
+      restricted: true,
+      member_ids: [alice.id, viewer.id],
+    },
+    "manager",
+  );
+  assert.deepEqual(await f.ok(listUrl, "GET", undefined, "bob"), []);
+  assert.deepEqual(
+    await f.ok("/search?q=Confidential", "GET", undefined, "bob"),
+    [],
+  );
+  for (const url of [projectUrl + "/tasks", projectUrl + "/export", taskUrl])
+    assert.equal((await f.req(url, "GET", undefined, "bob")).status, 403);
+  assert.equal(
+    (await f.req(taskUrl + "/join", "POST", undefined, "bob")).status,
+    403,
+  );
+  assert.equal(
+    (await f.req(taskUrl + "/join", "POST", undefined, "view")).status,
+    403,
+  );
+  assert.equal(
+    (
+      await f.req(projectUrl + "/tasks", "POST", {
+        title: "Invalid assignment",
+        assignee_id: bob.id,
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await f.ok(listUrl, "GET", undefined, "alice"))[0].restricted,
+    true,
+  );
+  assert.deepEqual(
+    (await f.ok(taskUrl, "GET", undefined, "view")).assignee_ids,
+    [alice.id],
+  );
+});
+
+test("profile photos can be replaced and removed and stay visible only to workspace peers", async (t) => {
+  const f = await fixture(t);
+  const peer = await f.user("peer", "member");
+  await f.user("outsider");
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const photo = new Blob([bytes], { type: "image/png" });
+  const url = `/users/${peer.id}/photo`;
+  const saved = await f.ok("/me/photo", "PUT", photo, "peer");
+  assert.equal(
+    (await f.ok("/me", "GET", undefined, "peer")).photo_revision,
+    saved.photo_revision,
+  );
+  assert.deepEqual(await f.ok(url), bytes);
+  assert.equal((await f.req(url, "GET", undefined, "outsider")).status, 404);
+  assert.equal(
+    (
+      await f.req(
+        "/me/photo",
+        "PUT",
+        new Blob(["text"], { type: "image/png" }),
+        "peer",
+      )
+    ).status,
+    400,
+  );
+  assert.notEqual(
+    (await f.ok("/me/photo", "PUT", photo, "peer")).photo_revision,
+    saved.photo_revision,
+  );
+  await f.ok("/me/photo", "DELETE", undefined, "peer");
+  assert.equal((await f.req(url)).status, 404);
+});
 
 test("workspace administrators create ordinary accounts with atomic membership and no instance privileges", async (t) => {
   const f = await fixture(t);

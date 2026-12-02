@@ -1,4 +1,13 @@
-# TaskOrbit 0.2.2 — cleaner mobile workspace
+# TaskOrbit 0.3.0 — project access and collaboration
+
+- Refreshed desktop and mobile layouts, navigation, task cards and scrollbars using TaskOrbit's existing light and dark colors.
+- Workspace managers can restrict a project to selected workspace members. Existing projects are shared by default. Workspace and instance administrators retain access.
+- Work items display the creator and creation date. Members with write access can join a task as an assignee while keeping existing assignees.
+- Users can upload, replace or remove a profile photo.
+- The database update is additive. Back up the full persistent volume before upgrading. Existing accounts, sessions and work remain in that volume.
+- Local verification covers Chromium and responsive browser layouts. Native platform builds, updater signatures, Android APK signing and the container image are gated by release CI. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.2.2
 
 - Added a fixed bottom navigation for Overview, Work items, Team and More, with safe-area spacing and accessible page selection.
 - Mobile boards display one full-width status column at a time. Status tabs expose counts, support keyboard arrows in both reading directions and follow the selected status filter. Desktop boards retain all columns.
@@ -36,7 +45,7 @@
 
 Back up your complete data volume, upgrade the server, then reload open web/PWA clients. Schema version 3 is additive and retains existing accounts, sessions, tasks and references. SMTP recovery requires private server configuration; see the [recovery guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/PASSWORD-RECOVERY.md). See the [workflow guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/WORKFLOWS.md) for import limits and recurrence/history behavior.
 
-The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.2.2`; `stable` advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
+The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.0`; `stable` advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
 
 ## Verification limits
 

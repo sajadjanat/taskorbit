@@ -1,0 +1,43 @@
+name: Start a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      main_sha:
+        description: Full SHA of the main commit to release
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  start:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Tag main and start the release workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.main_sha }}
+        run: |
+          if [[ "$EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+            echo 'Enter the full SHA checked on main.' >&2
+            exit 1
+          fi
+
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" \
+            --jq '.content | @base64d | fromjson.version')
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'package.json must contain a stable release version.' >&2
+            exit 1
+          fi
+
+          tag="v$version"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
+          # A tag created with GITHUB_TOKEN does not fire the push workflow.
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"

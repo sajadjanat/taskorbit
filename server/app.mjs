@@ -13,6 +13,11 @@ import path from "node:path";
 import { readFileSync } from "node:fs";
 import { openDatabase, transaction } from "./db.mjs";
 import { createRealtime } from "./realtime.mjs";
+import {
+  projectAccessSql,
+  projectAccessParams,
+  projectMemberSql,
+} from "./project-access.mjs";
 import { mountMcp } from "./mcp.mjs";
 import { mountPasswordRecovery, passwordMailer } from "./password-recovery.mjs";
 import { mountWorkflows, templateIds } from "./workflows.mjs";
@@ -51,6 +56,8 @@ const projectSchema = z.object({
   archived: z.boolean().default(false),
   template: z.enum(templateIds).default("blank"),
   locale: z.enum(["en", "fa", "ar", "zh-CN"]).default("en"),
+  restricted: z.boolean().optional(),
+  member_ids: z.array(id).optional(),
 });
 const sprintSchema = z
   .object({
@@ -91,7 +98,6 @@ function verify(value, stored) {
   const [salt, key] = stored.split(":");
   return timingSafeEqual(Buffer.from(key, "hex"), scryptSync(value, salt, 64));
 }
-const publicUser = ({ password, ...u }) => u;
 const fail = (code, message) => {
   const e = new Error(message);
   e.status = code;
@@ -110,6 +116,13 @@ export function createApp({
 } = {}) {
   const db = openDatabase(database),
     app = express();
+  const photoRevision = db.prepare(
+    "SELECT revision FROM profile_photos WHERE user_id=?",
+  );
+  const publicUser = ({ password, ...u }) => ({
+    ...u,
+    photo_revision: photoRevision.get(u.id)?.revision ?? null,
+  });
   app.disable("x-powered-by");
   app.use(
     helmet({
@@ -281,6 +294,15 @@ export function createApp({
     const p = db.prepare("SELECT * FROM projects WHERE id=?").get(pid);
     if (!p) fail(404, "Project not found");
     workspace(req, p.workspace_id, write, manage);
+    if (
+      p.restricted &&
+      !db
+        .prepare(
+          `SELECT 1 FROM projects p WHERE p.id=? AND ${projectAccessSql}`,
+        )
+        .get(pid, ...projectAccessParams(req.user))
+    )
+      fail(403, "Project access denied");
     if (write && p.archived) fail(409, "Project is archived");
     return p;
   }
@@ -295,7 +317,74 @@ export function createApp({
       "INSERT INTO activity(project_id,task_id,user_id,action,detail) VALUES(?,?,?,?,?)",
     ).run(pid, tid, req.user.id, action, JSON.stringify(detail));
   }
-  const decode = (t) => ({ ...t, labels: JSON.parse(t.labels) });
+  const taskCreator = db.prepare("SELECT name FROM users WHERE id=?");
+  const taskParticipants = db.prepare(
+    "SELECT user_id FROM task_participants WHERE task_id=? ORDER BY rowid",
+  );
+  const decode = (t) => ({
+    ...t,
+    labels: JSON.parse(t.labels),
+    created_by_name: taskCreator.get(t.created_by)?.name ?? null,
+    assignee_ids: [
+      ...new Set(
+        [
+          t.assignee_id,
+          ...taskParticipants.all(t.id).map((u) => u.user_id),
+        ].filter(Boolean),
+      ),
+    ],
+  });
+  const projectMembers = db.prepare(
+    "SELECT user_id FROM project_members WHERE project_id=? ORDER BY user_id",
+  );
+  const decodeProject = (p) => ({
+    ...p,
+    restricted: !!p.restricted,
+    member_ids: projectMembers.all(p.id).map((u) => u.user_id),
+  });
+  function saveProjectAccess(pid, wid, restricted, ids) {
+    if (restricted === undefined && ids === undefined) return;
+    if (ids !== undefined) {
+      for (const uid of new Set(ids)) {
+        if (
+          !db
+            .prepare("SELECT 1 FROM members WHERE workspace_id=? AND user_id=?")
+            .get(wid, uid)
+        )
+          fail(400, "Project members must belong to the workspace");
+      }
+      db.prepare("DELETE FROM project_members WHERE project_id=?").run(pid);
+      for (const uid of new Set(ids))
+        db.prepare("INSERT INTO project_members VALUES(?,?)").run(pid, uid);
+    }
+    if (restricted !== undefined)
+      db.prepare("UPDATE projects SET restricted=? WHERE id=?").run(
+        Number(restricted),
+        pid,
+      );
+    // Reset assignments whose owners can no longer open the project.
+    const inaccessible = (
+      assignee,
+    ) => `SELECT t.id FROM tasks t JOIN projects p ON p.id=t.project_id
+      WHERE p.id=? AND p.restricted=1 AND NOT ${projectMemberSql(assignee)}`;
+    db.prepare(
+      `UPDATE tasks SET version=version+1,updated_at=CURRENT_TIMESTAMP
+      WHERE id IN (SELECT j.task_id FROM task_participants j WHERE j.task_id IN (
+        ${inaccessible("j.user_id")}
+      ))`,
+    ).run(pid);
+    db.prepare(
+      `DELETE FROM task_participants WHERE task_id IN (
+      ${inaccessible("task_participants.user_id")}
+    )`,
+    ).run(pid);
+    db.prepare(
+      `UPDATE tasks SET assignee_id=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP
+      WHERE assignee_id IS NOT NULL AND id IN (
+        ${inaccessible("t.assignee_id")}
+      )`,
+    ).run(pid);
+  }
   function taskRefs(p, v, tid) {
     if (v.recurrence && v.recurrence !== "none" && !v.due_date)
       fail(400, "Recurring tasks need a due date");
@@ -303,11 +392,12 @@ export function createApp({
       v.assignee_id &&
       !db
         .prepare(
-          "SELECT 1 FROM members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? AND m.user_id=? AND u.active=1",
+          `SELECT 1 FROM projects p JOIN users u ON u.id=? WHERE p.id=? AND u.active=1
+           AND ${projectMemberSql("u.id")}`,
         )
-        .get(p.workspace_id, v.assignee_id)
+        .get(v.assignee_id, p.id)
     )
-      fail(400, "Assignee must be an active workspace member");
+      fail(400, "Assignee must be an active member with project access");
     for (const [key, table] of [
       ["sprint_id", "sprints"],
       ["module_id", "modules"],
@@ -399,6 +489,57 @@ export function createApp({
     fail,
   });
   app.get("/api/me", (req, res) => res.json(publicUser(req.user)));
+  const photoMime = ["image/jpeg", "image/png", "image/webp"];
+  app.put(
+    "/api/me/photo",
+    sessionOnly,
+    express.raw({ type: photoMime, limit: "2mb" }),
+    (req, res) => {
+      const type = req.get("Content-Type");
+      const image = req.body;
+      const signature =
+        Buffer.isBuffer(image) &&
+        ((type === "image/jpeg" &&
+          image.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) ||
+          (type === "image/png" &&
+            image
+              .subarray(0, 8)
+              .equals(Buffer.from("89504e470d0a1a0a", "hex"))) ||
+          (type === "image/webp" &&
+            image.toString("ascii", 0, 4) === "RIFF" &&
+            image.toString("ascii", 8, 12) === "WEBP"));
+      if (!signature) fail(400, "Upload a JPEG, PNG or WebP image");
+      const revision = randomUUID();
+      db.prepare(
+        `INSERT INTO profile_photos VALUES(?,?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime,content=excluded.content,revision=excluded.revision`,
+      ).run(req.user.id, type, image, revision);
+      res.json({ photo_revision: revision });
+    },
+  );
+  app.delete("/api/me/photo", sessionOnly, (req, res) => {
+    db.prepare("DELETE FROM profile_photos WHERE user_id=?").run(req.user.id);
+    res.json({ photo_revision: null });
+  });
+  app.get("/api/users/:uid/photo", (req, res) => {
+    const uid = req.params.uid;
+    if (
+      uid !== req.user.id &&
+      !req.user.admin &&
+      !db
+        .prepare(
+          `SELECT 1 FROM members a JOIN members b USING(workspace_id)
+       WHERE a.user_id=? AND b.user_id=?`,
+        )
+        .get(req.user.id, uid)
+    )
+      fail(404, "Photo not found");
+    const photo = db
+      .prepare("SELECT mime,content FROM profile_photos WHERE user_id=?")
+      .get(uid);
+    if (!photo) fail(404, "Photo not found");
+    res.type(photo.mime).send(Buffer.from(photo.content));
+  });
   app.get("/api/me/token-info", (req, res) =>
     res.json({
       user: publicUser(req.user),
@@ -633,7 +774,7 @@ export function createApp({
     res.json(
       db
         .prepare(
-          "SELECT u.id,u.name,u.email,u.active,m.role FROM users u JOIN members m ON m.user_id=u.id WHERE m.workspace_id=?",
+          "SELECT u.id,u.name,u.email,u.active,m.role,f.revision AS photo_revision FROM users u JOIN members m ON m.user_id=u.id LEFT JOIN profile_photos f ON f.user_id=u.id WHERE m.workspace_id=?",
         )
         .all(req.params.wid),
     );
@@ -709,13 +850,25 @@ export function createApp({
     workspace(req, req.params.wid, true, true);
     if (req.params.uid === req.user.id) fail(400, "Cannot remove yourself");
     transaction(db, () => {
+      const { uid, wid } = req.params;
       db.prepare("DELETE FROM members WHERE workspace_id=? AND user_id=?").run(
-        req.params.wid,
-        req.params.uid,
+        wid,
+        uid,
       );
       db.prepare(
-        "UPDATE tasks SET assignee_id=NULL,version=version+1 WHERE assignee_id=? AND project_id IN (SELECT id FROM projects WHERE workspace_id=?)",
-      ).run(req.params.uid, req.params.wid);
+        "DELETE FROM project_members WHERE user_id=? AND project_id IN (SELECT id FROM projects WHERE workspace_id=?)",
+      ).run(uid, wid);
+      db.prepare(
+        `UPDATE tasks SET assignee_id=CASE WHEN assignee_id=? THEN NULL ELSE assignee_id END,
+         version=version+1,updated_at=CURRENT_TIMESTAMP
+         WHERE project_id IN (SELECT id FROM projects WHERE workspace_id=?) AND
+         (assignee_id=? OR id IN (SELECT task_id FROM task_participants WHERE user_id=?))`,
+      ).run(uid, wid, uid, uid);
+      db.prepare(
+        `DELETE FROM task_participants WHERE user_id=? AND task_id IN (
+        SELECT t.id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.workspace_id=?
+      )`,
+      ).run(uid, wid);
     });
     res.json({ ok: true });
   });
@@ -723,8 +876,11 @@ export function createApp({
     workspace(req, req.params.wid);
     res.json(
       db
-        .prepare("SELECT * FROM projects WHERE workspace_id=? ORDER BY name")
-        .all(req.params.wid),
+        .prepare(
+          `SELECT p.* FROM projects p WHERE p.workspace_id=? AND ${projectAccessSql} ORDER BY p.name`,
+        )
+        .all(req.params.wid, ...projectAccessParams(req.user))
+        .map(decodeProject),
     );
   });
   app.post("/api/workspaces/:wid/projects", (req, res) => {
@@ -735,6 +891,7 @@ export function createApp({
       db.prepare(
         "INSERT INTO projects(id,workspace_id,name,identifier,description,color) VALUES(?,?,?,?,?,?)",
       ).run(pid, req.params.wid, v.name, v.identifier, v.description, v.color);
+      saveProjectAccess(pid, req.params.wid, v.restricted, v.member_ids);
       workflows.seedTemplate(
         req,
         db.prepare("SELECT * FROM projects WHERE id=?").get(pid),
@@ -744,7 +901,9 @@ export function createApp({
     });
     res
       .status(201)
-      .json(db.prepare("SELECT * FROM projects WHERE id=?").get(pid));
+      .json(
+        decodeProject(db.prepare("SELECT * FROM projects WHERE id=?").get(pid)),
+      );
   });
   app.put("/api/projects/:pid", (req, res) => {
     const p = db
@@ -753,17 +912,22 @@ export function createApp({
     if (!p) fail(404, "Project not found");
     workspace(req, p.workspace_id, true, true);
     const v = projectSchema.parse(req.body);
-    db.prepare(
-      "UPDATE projects SET name=?,identifier=?,description=?,color=?,archived=? WHERE id=?",
-    ).run(
-      v.name,
-      v.identifier,
-      v.description,
-      v.color,
-      Number(v.archived),
-      p.id,
+    transaction(db, () => {
+      db.prepare(
+        "UPDATE projects SET name=?,identifier=?,description=?,color=?,archived=? WHERE id=?",
+      ).run(
+        v.name,
+        v.identifier,
+        v.description,
+        v.color,
+        Number(v.archived),
+        p.id,
+      );
+      saveProjectAccess(p.id, p.workspace_id, v.restricted, v.member_ids);
+    });
+    res.json(
+      decodeProject(db.prepare("SELECT * FROM projects WHERE id=?").get(p.id)),
     );
-    res.json(db.prepare("SELECT * FROM projects WHERE id=?").get(p.id));
   });
   app.get("/api/projects/:pid/sprints", (req, res) => {
     project(req, req.params.pid);
@@ -824,6 +988,31 @@ export function createApp({
     res
       .status(201)
       .json(transaction(db, () => workflows.insertTask(req, p, v)));
+  });
+  app.post("/api/tasks/:tid/join", (req, res) => {
+    const t = task(req, req.params.tid, true);
+    taskRefs(project(req, t.project_id), { assignee_id: req.user.id }, t.id);
+    const joined = transaction(db, () => {
+      const currentTask = db
+        .prepare("SELECT * FROM tasks WHERE id=?")
+        .get(t.id);
+      if (currentTask.assignee_id === req.user.id) return currentTask;
+      const inserted = db
+        .prepare(
+          "INSERT INTO task_participants VALUES(?,?) ON CONFLICT DO NOTHING",
+        )
+        .run(t.id, req.user.id);
+      if (!inserted.changes) return currentTask;
+      const current = db
+        .prepare(
+          `UPDATE tasks SET assignee_id=COALESCE(assignee_id,?),version=version+1,
+         updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING *`,
+        )
+        .get(req.user.id, t.id);
+      audit(req, t.project_id, t.id, "joined", { title: t.title });
+      return current;
+    });
+    res.json(decode(joined));
   });
   app.put("/api/tasks/:tid", (req, res) => {
     const t = task(req, req.params.tid, true),
@@ -1126,6 +1315,8 @@ export function createApp({
         "sprints",
         "modules",
         "tasks",
+        "project_members",
+        "task_participants",
         "comments",
         "activity",
         "pages",

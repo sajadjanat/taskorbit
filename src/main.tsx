@@ -9,6 +9,7 @@ import "./index.css";
 import "./components/workflow-tools.css";
 import "./components/glass.css";
 import "./components/mobile.css";
+import "./components/workspace-design.css";
 if (
   "serviceWorker" in navigator &&
   import.meta.env.PROD &&
