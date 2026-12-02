@@ -52,6 +52,16 @@ async function nav(page: Page, name: RegExp) {
   await page.locator(".main-nav").getByRole("button", { name }).click();
 }
 async function accessible(page: Page) {
+  await page.evaluate(async () => {
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) =>
+          Number.isFinite(animation.effect?.getComputedTiming().endTime),
+        )
+        .map((animation) => animation.finished.catch(() => {})),
+    );
+  });
   expect(
     (
       await new AxeBuilder({ page })
