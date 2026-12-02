@@ -89,6 +89,22 @@ export class UpgradeEngine {
       )
     )
       throw new Error("Database volume mismatch");
+    if (
+      old.Mounts.some(
+        (m) => m.Destination === "/app" || m.Destination.startsWith("/app/"),
+      )
+    )
+      throw new Error(
+        "Remove version-specific application mounts before enabling upgrades",
+      );
+    if (
+      old.Config.Cmd &&
+      JSON.stringify(old.Config.Cmd) !==
+        JSON.stringify(["node", "server/index.mjs"])
+    )
+      throw new Error(
+        "Custom application entrypoint is not upgrade compatible",
+      );
     return old;
   }
   async start({ version, from }) {
@@ -115,6 +131,9 @@ export class UpgradeEngine {
         phase: "downloading",
         version,
         from,
+        required_capabilities: Array.isArray(current.capabilities)
+          ? current.capabilities
+          : [],
         started_at: new Date().toISOString(),
         old,
         name: old.Name.replace(/^\//, ""),
@@ -133,7 +152,17 @@ export class UpgradeEngine {
     for (let i = 0; i < this.attempts; i++) {
       try {
         const result = await this.health();
-        if (result.status === "ok" && result.version === version) return;
+        const capabilities = Array.isArray(result.capabilities)
+          ? result.capabilities
+          : [];
+        if (
+          result.status === "ok" &&
+          result.version === version &&
+          (this.job?.required_capabilities || []).every((value) =>
+            capabilities.includes(value),
+          )
+        )
+          return;
       } catch {}
       await this.sleep(2000);
     }

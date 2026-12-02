@@ -1,5 +1,54 @@
 # Telefonchy deployment compatibility
 
+## Native one-click upgrade configuration
+
+The active installation now runs the ordinary `node server/index.mjs` entrypoint,
+with no mounts under `/app`. Legacy PBKDF2 verification and the optional Plane
+archive are part of the core server (`server/passwords.mjs` and
+`server/plane-archive.mjs`). New published images built from this source retain
+them without generating overlays. Existing password hashes and sessions are not
+rewritten at deployment; a legacy hash converts only on its owner's successful
+login.
+
+The host-specific `compose.yaml` adds the authenticated updater with no public
+port. The application cannot access Docker; only the updater has its socket.
+Both services share the existing `taskorbit-board-data` volume and a new private
+`taskorbit-board-updates` volume for the control token, recovery journal and cold
+backups. Only the server is labeled as the upgrade target.
+
+The administrator uses **Settings → Server updates → Check for updates → Install
+update**. Installation remains explicit. With 0.3.0 still the latest published
+release, the current panel correctly reports up to date. Later eligible official
+releases are downloaded by immutable image ID, checked, backed up and installed;
+failed replacement rolls back. The health contract retains installed capability
+markers, so a candidate dropping native legacy-login/archive support is rejected.
+Old code mounts/custom entrypoints are also refused before an upgrade starts.
+
+`Dockerfile.updater-ready` bootstraps the running 0.3.0 installation from the
+published image plus the tested core integration. It does not publish or claim
+a new public/native release. This local image is tagged `stable` on this host;
+future in-panel upgrades retag `stable` to the successfully installed release.
+Until a newer official release includes this integration, do not manually pull
+the old remote `stable` over the local bootstrap tag. The updater service remains
+pinned to its tested bootstrap image; future updater-agent maintenance follows
+the ordinary operations guide.
+
+`enable-updater.sh` performs the one-time transition after isolated Docker
+upgrade/rollback tests. It takes fresh complete backups, verifies every existing
+table/column/row and restores the original service/proxy if rollout fails.
+Runtime reports and backups are private under
+`/opt/taskorbit-board/private/enable-updater-20261202`.
+
+Core verification: 60 local and Linux tests, a production-data clone, native
+archive file checks, authenticated update-settings browser checks at 390px/1440px
+in Persian and both themes, and real Docker upgrade/failed-health rollback
+fixtures. Docker fixtures retain native and legacy sessions, verify archive bytes
+and successfully convert an imported password after both upgrade and rollback.
+Business-data tests never run on the production volume. No native client binary
+was built or tested for this server-only configuration change.
+
+## Historical overlay deployment
+
 This is the host-specific adapter for `https://board.telef.ir`, not a replacement
 for the standard TaskOrbit deployment. It retains authenticated Plane archives
 and bounded Django PBKDF2 password verification with native rehash on login.

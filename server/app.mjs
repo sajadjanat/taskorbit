@@ -11,6 +11,9 @@ import {
 } from "node:crypto";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+import { verifyPassword } from "./passwords.mjs";
+import { mountPlaneArchive } from "./plane-archive.mjs";
 import { openDatabase, transaction } from "./db.mjs";
 import { createRealtime } from "./realtime.mjs";
 import {
@@ -94,10 +97,7 @@ export function hashPassword(value) {
   const salt = randomBytes(16).toString("hex");
   return salt + ":" + scryptSync(value, salt, 64).toString("hex");
 }
-function verify(value, stored) {
-  const [salt, key] = stored.split(":");
-  return timingSafeEqual(Buffer.from(key, "hex"), scryptSync(value, salt, 64));
-}
+export const verify = verifyPassword;
 const fail = (code, message) => {
   const e = new Error(message);
   e.status = code;
@@ -113,7 +113,10 @@ export function createApp({
   upgradeAgent = updateAgentClient(),
   maintenancePath = process.env.UPDATE_STATE_PATH,
   sendPasswordReset = passwordMailer(),
+  trustedProxy = process.env.TRUSTED_PROXY_ADDRESS,
 } = {}) {
+  if (trustedProxy && !isIP(trustedProxy))
+    throw new Error("A single trusted proxy IP is required");
   const db = openDatabase(database),
     app = express();
   const photoRevision = db.prepare(
@@ -124,6 +127,7 @@ export function createApp({
     photo_revision: photoRevision.get(u.id)?.revision ?? null,
   });
   app.disable("x-powered-by");
+  if (trustedProxy) app.set("trust proxy", [trustedProxy]);
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -424,7 +428,14 @@ export function createApp({
 
   app.get("/api/health", (req, res) => {
     db.prepare("SELECT 1").get();
-    res.json({ status: "ok", version: VERSION });
+    res.json({
+      status: "ok",
+      version: VERSION,
+      capabilities: [
+        "legacy-password-pbkdf2",
+        ...(planeArchiveEnabled ? ["plane-archive-v1"] : []),
+      ],
+    });
   });
   app.get("/api/setup", (req, res) =>
     res.json({ required: !db.prepare("SELECT 1 FROM users LIMIT 1").get() }),
@@ -463,6 +474,13 @@ export function createApp({
       fail(401, "Invalid email or password");
     }
     if (!verify(v.password, u.password)) fail(401, "Invalid email or password");
+    if (u.password.startsWith("pbkdf2_sha256$")) {
+      db.prepare("UPDATE users SET password=? WHERE id=? AND password=?").run(
+        hashPassword(v.password),
+        u.id,
+        u.password,
+      );
+    }
     res.json(session(req, res, u));
   });
   mountPasswordRecovery(app, {
@@ -1335,6 +1353,7 @@ export function createApp({
   app.use("/api", (req, res) =>
     res.status(404).json({ error: "API route not found" }),
   );
+  const planeArchiveEnabled = mountPlaneArchive(app, db);
   if (serveStatic) {
     app.use(express.static(path.resolve("dist"), { index: false }));
     app.get("/{*path}", (req, res) =>

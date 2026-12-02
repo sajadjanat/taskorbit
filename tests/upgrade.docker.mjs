@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dockerClient } from "../server/docker.mjs";
 import { UpgradeEngine } from "../server/upgrade-engine.mjs";
 import { upgradeStorage } from "../server/upgrade-storage.mjs";
+import { pbkdf2Sync, createHash } from "node:crypto";
 const instance = process.env.TEST_INSTANCE;
 const dockerRequest = dockerClient();
 assert.match(instance, /^taskorbit-test-[a-f0-9-]+$/);
@@ -35,6 +36,29 @@ assert.equal(setup.status, 201);
 const cookie = setup.headers.get("set-cookie").split(";")[0];
 const beforeDb = new DatabaseSync("/data/taskorbit.sqlite");
 const user = beforeDb.prepare("SELECT id,password FROM users").get();
+const legacyPassword = "fixture-legacy-password";
+const legacyHash = `pbkdf2_sha256$1000$fixture$${pbkdf2Sync(legacyPassword, "fixture", 1000, 32, "sha256").toString("base64")}`;
+const legacyCookie = "fixture-existing-legacy-session";
+beforeDb
+  .prepare(
+    "INSERT INTO users(id,name,email,password) VALUES('legacy-user','Legacy fixture','legacy@example.test',?)",
+  )
+  .run(legacyHash);
+beforeDb
+  .prepare("INSERT INTO sessions VALUES(?,'legacy-user',?)")
+  .run(
+    createHash("sha256").update(legacyCookie).digest("hex"),
+    Date.now() + 3600000,
+  );
+beforeDb.exec(`CREATE TABLE plane_migration_report(id INTEGER PRIMARY KEY,payload TEXT);
+ CREATE TABLE plane_migration_records(table_name TEXT,source_id TEXT,source_deleted INTEGER,payload TEXT);
+ CREATE TABLE plane_migration_files(id TEXT,filename TEXT,content BLOB,sha256 TEXT,source_key TEXT);
+ INSERT INTO plane_migration_report VALUES(1,'{"source_active_tasks":0,"source_deleted_tasks":0,"projects":0}');`);
+beforeDb
+  .prepare(
+    "INSERT INTO plane_migration_files VALUES('fixture','fixture.txt',?,'unused','fixture')",
+  )
+  .run(Buffer.from("retained archive"));
 beforeDb.close();
 const storage = upgradeStorage({ dataVolume: process.env.TEST_DATA_VOLUME });
 const failure = process.env.TEST_FAILURE === "1";
@@ -74,7 +98,15 @@ if (failure) {
   assert.equal(engine.job.rolled_back, true);
 }
 const afterDb = new DatabaseSync("/data/taskorbit.sqlite");
-assert.deepEqual(afterDb.prepare("SELECT id,password FROM users").get(), user);
+assert.deepEqual(
+  afterDb.prepare("SELECT id,password FROM users WHERE id=?").get(user.id),
+  user,
+);
+assert.equal(
+  afterDb.prepare("SELECT password FROM users WHERE id='legacy-user'").get()
+    .password,
+  legacyHash,
+);
 assert.equal(
   afterDb
     .prepare("SELECT name FROM sqlite_master WHERE name='failed_migration'")
@@ -86,6 +118,34 @@ const me = await fetch("http://taskorbit:4310/api/me", {
   headers: { Cookie: cookie },
 });
 assert.equal(me.status, 200);
+const legacyMe = await fetch("http://taskorbit:4310/api/me", {
+  headers: { Cookie: "taskorbit_session=" + legacyCookie },
+});
+assert.equal(legacyMe.status, 200);
+assert.equal((await fetch("http://taskorbit:4310/migration")).status, 401);
+const archive = await fetch("http://taskorbit:4310/migration/files/fixture", {
+  headers: { Cookie: cookie },
+});
+assert.equal(archive.status, 200);
+assert.equal(await archive.text(), "retained archive");
+const legacyLogin = await fetch("http://taskorbit:4310/api/login", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    email: "legacy@example.test",
+    password: legacyPassword,
+  }),
+});
+assert.equal(legacyLogin.status, 200);
+await legacyLogin.arrayBuffer();
+const convertedDb = new DatabaseSync("/data/taskorbit.sqlite");
+assert.ok(
+  !convertedDb
+    .prepare("SELECT password FROM users WHERE id='legacy-user'")
+    .get()
+    .password.startsWith("pbkdf2_sha256$"),
+);
+convertedDb.close();
 // Start the real authenticated agent against the completed fixture journal.
 const agent = await dockerRequest(
   "POST",

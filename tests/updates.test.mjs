@@ -63,16 +63,25 @@ function fixture({
   fail = false,
   downloadFail = false,
   backupFail = false,
+  appMount = false,
+  customEntrypoint = false,
+  capabilityLoss = false,
 } = {}) {
   const old = {
     Id: "old",
     Name: "/taskorbit-test",
     Config: {
+      Cmd: customEntrypoint
+        ? ["node", "/app/custom.mjs"]
+        : ["node", "server/index.mjs"],
       Env: ["DATABASE_PATH=/data/taskorbit.sqlite", "PRIVATE=value"],
       Labels: {},
     },
     HostConfig: {},
-    Mounts: [{ Destination: "/data", Type: "volume", Name: "data" }],
+    Mounts: [
+      { Destination: "/data", Type: "volume", Name: "data" },
+      ...(appMount ? [{ Destination: "/app/dist", Type: "bind" }] : []),
+    ],
     NetworkSettings: {
       Networks: { test: { NetworkID: "net", Aliases: ["taskorbit", "old"] } },
     },
@@ -140,6 +149,8 @@ function fixture({
     health: async () => ({
       status: "ok",
       version: running === "old" ? "1.0.0" : fail ? "0.0.0" : "1.2.3",
+      capabilities:
+        capabilityLoss && running === "old" ? ["plane-archive-v1"] : [],
     }),
     attempts: 2,
     sleep: async () => {},
@@ -165,6 +176,16 @@ test("successful server replacement backs up before creating and returns no priv
   );
   assert.equal(publicJob(f.engine.job).backup_ready, true);
 });
+test("an update dropping installed compatibility is rolled back", async () => {
+  const f = fixture({ capabilityLoss: true });
+  await f.engine.start({ version: "1.2.3", from: "1.0.0" });
+  await f.engine.completion;
+  assert.equal(f.engine.job.state, "failed");
+  assert.equal(f.engine.job.rolled_back, true);
+  assert.equal(f.stats().running, "old");
+  assert.deepEqual(f.engine.job.required_capabilities, ["plane-archive-v1"]);
+});
+
 test("failed health check restores database and previous server", async () => {
   const f = fixture({ fail: true });
   await f.engine.start({ version: "1.2.3", from: "1.0.0" });
@@ -189,6 +210,19 @@ test("download failure does not stop server; backup failure resumes old server w
       );
   }
 });
+test("version-bound code mounts and custom entrypoints fail before upgrade mutation", async () => {
+  for (const option of [{ appMount: true }, { customEntrypoint: true }]) {
+    const f = fixture(option);
+    await assert.rejects(f.engine.start({ version: "1.2.3", from: "1.0.0" }));
+    assert.equal(
+      f.calls.some(
+        (c) => c.url.includes("/stop") || c.url.startsWith("/images/create"),
+      ),
+      false,
+    );
+  }
+});
+
 test("concurrent upgrades, downgrade and unresolved recovery are rejected", async () => {
   const f = fixture();
   await assert.rejects(f.engine.start({ version: "0.9.0", from: "1.0.0" }));

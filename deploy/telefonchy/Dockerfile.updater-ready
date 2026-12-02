@@ -1,0 +1,5 @@
+# Bootstrap the existing 0.3.0 deployment without issuing a new public release.
+# Subsequent published images are built from the core-integrated source.
+FROM ghcr.io/sajadjanat/taskorbit:v0.3.0@sha256:05b518e799eb7c397ead1d644a633503980c515b7425595f5fe59ff54344e74a
+COPY --chown=node:node server /app/server
+COPY --chown=node:node dist /app/dist
