@@ -553,6 +553,7 @@ function AppContent({
     [pid],
   );
   const loadWorkspace = useCallback(async () => {
+    if (selection.current.wid !== wid) return;
     const sequence = ++workspaceRequest.current;
     if (!wid) {
       setProjects([]);
