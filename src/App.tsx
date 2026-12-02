@@ -22,6 +22,7 @@ import {
   type SearchResult,
 } from "./components/workflow-tools";
 import { workflowMessages } from "./lib/workflow-i18n";
+import { collaborationMessages } from "./lib/collaboration-i18n";
 import { McpIntegrations } from "./components/mcp-integrations";
 import { useRealtime, type LiveChange } from "./lib/realtime";
 import {
@@ -58,6 +59,9 @@ import {
   Eye,
   EyeOff,
   LoaderCircle,
+  LockKeyhole,
+  UserPlus,
+  Camera,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -226,6 +230,59 @@ function Logo() {
     </div>
   );
 }
+function Avatar({
+  person,
+  className = "",
+}: {
+  person?: Pick<User, "id" | "name" | "photo_revision">;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`avatar ${className}`}
+      aria-hidden="true"
+      title={person?.name}
+    >
+      {person?.name.slice(0, 1) || "–"}
+      {person?.photo_revision && (
+        <img
+          alt=""
+          src={`/api/users/${person.id}/photo?v=${person.photo_revision}`}
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+          key={person.photo_revision}
+        />
+      )}
+    </span>
+  );
+}
+
+async function prepareProfilePhoto(file: File): Promise<Blob> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+    throw new Error("photoInvalid");
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error("photoInvalid");
+  });
+  try {
+    const scale = Math.min(1, 512 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("photoInvalid");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("photoInvalid"))),
+        "image/webp",
+        0.88,
+      ),
+    );
+  } finally {
+    image.close();
+  }
+}
 
 export default function App() {
   const [locale, setLocale] = useState<Locale>(() =>
@@ -272,6 +329,7 @@ function AppContent({
     (key: string): string =>
       messages[locale][key as MessageKey] ||
       workflowMessages[locale][key] ||
+      collaborationMessages[locale][key] ||
       key,
     [locale],
   );
@@ -362,6 +420,13 @@ function AppContent({
       workspace?.role === "admin" ||
       workspace?.role === "member";
   const writable = canWrite && !project?.archived;
+  const assignableMembers = members.filter(
+    (member) =>
+      member.active &&
+      (!project?.restricted ||
+        member.role === "admin" ||
+        project.member_ids.includes(member.id)),
+  );
   useEffect(() => {
     const query = matchMedia("(max-width: 760px)");
     const update = () => {
@@ -424,7 +489,7 @@ function AppContent({
                 ? e.message
                 : t("saveError") + " (" + e.message + ")",
         );
-    } else setError(e instanceof Error ? e.message : t("error"));
+    } else setError(e instanceof Error ? t(e.message) : t("error"));
   }
   const loadWorkspaces = useCallback(async () => {
     const ws = await api<Workspace[]>("/workspaces");
@@ -433,6 +498,7 @@ function AppContent({
   }, []);
   const loadProject = useCallback(
     async (resources?: Set<string>) => {
+      if (selection.current.pid !== pid) return;
       const sequence = ++projectRequest.current;
       for (const resource of [
         "tasks",
@@ -501,11 +567,26 @@ function AppContent({
       return;
     setProjects(ps);
     setMembers(ms);
+    if (
+      selection.current.pid &&
+      !ps.some((p) => p.id === selection.current.pid)
+    ) {
+      setTasks([]);
+      setSprints([]);
+      setModules([]);
+      setPages([]);
+      setViews([]);
+      setActivities([]);
+      setDetail(null);
+      setEditor(null);
+      setDeletion(null);
+    }
     setPid((old) =>
       ps.some((p) => p.id === old)
         ? old
         : ps.find((p) => !p.archived)?.id || ps[0]?.id || "",
     );
+    return ps;
   }, [wid]);
   useEffect(() => {
     if (connection) {
@@ -586,8 +667,11 @@ function AppContent({
         (change) =>
           change.workspace_id === wid && change.resource === "projects",
       )
-    )
-      await loadWorkspace();
+    ) {
+      const visibleProjects = await loadWorkspace();
+      if (pid && visibleProjects && !visibleProjects.some((p) => p.id === pid))
+        return;
+    }
     if (
       access ||
       changes?.some(
@@ -774,6 +858,52 @@ function AppContent({
   }
   const optionList = (values: string[]) =>
     values.map((id) => ({ id, name: t(id) }));
+  const taskPeople = (task: Task) =>
+    task.assignee_ids
+      .map(
+        (id) =>
+          members.find((m) => m.id === id) ||
+          (user?.id === id ? user : undefined),
+      )
+      .filter((member): member is User => !!member);
+  const taskAssignees = (task: Task) =>
+    new Intl.ListFormat(locale).format(
+      taskPeople(task).map((person) => person.name),
+    );
+  async function changePhoto(file?: File) {
+    setBusy(true);
+    setError("");
+    try {
+      const { photo_revision } = file
+        ? await api<Pick<User, "photo_revision">>(
+            "/me/photo",
+            "PUT",
+            await prepareProfilePhoto(file),
+          )
+        : await api<Pick<User, "photo_revision">>("/me/photo", "DELETE");
+      setUser((previous) =>
+        previous ? { ...previous, photo_revision } : previous,
+      );
+      await loadWorkspace();
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function joinTask(task: Task) {
+    setBusy(true);
+    setError("");
+    try {
+      const joined = await api<Task>(`/tasks/${task.id}/join`, "POST");
+      setDetail((previous) => (previous?.id === task.id ? joined : previous));
+      await loadProject();
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
   const filtered = tasks.filter(
     (task) =>
       (!filters.q ||
@@ -782,7 +912,8 @@ function AppContent({
           .includes(filters.q.toLowerCase())) &&
       (!filters.status || task.status === filters.status) &&
       (!filters.priority || task.priority === filters.priority) &&
-      (!filters.assignee_id || task.assignee_id === filters.assignee_id) &&
+      (!filters.assignee_id ||
+        task.assignee_ids.includes(filters.assignee_id)) &&
       (!filters.sprint_id || task.sprint_id === filters.sprint_id),
   );
   const complete = tasks.filter((x) => x.status === "done").length,
@@ -848,7 +979,12 @@ function AppContent({
       }
       if (kind === "project") {
         url = isNew ? `/workspaces/${wid}/projects` : `/projects/${data.id}`;
-        body = { ...data, archived: !!data.archived, locale };
+        body = {
+          ...data,
+          archived: !!data.archived,
+          restricted: !!data.restricted,
+          locale,
+        };
       }
       if (kind === "sprint") {
         url = isNew ? `/projects/${pid}/sprints` : `/sprints/${data.id}`;
@@ -1000,6 +1136,17 @@ function AppContent({
       {project?.identifier}-{task.number}
     </span>
   );
+  const taskByline = (task: Task) => (
+    <span className="task-byline">
+      <span>
+        {t("createdBy")} <bdi>{task.created_by_name || "–"}</bdi>
+      </span>
+      <span aria-hidden="true">·</span>
+      <time dateTime={task.created_at.replace(" ", "T") + "Z"}>
+        {formatDate(task.created_at)}
+      </time>
+    </span>
+  );
   const statusBadge = (status: string) => (
     <Badge variant="outline" className={`status status-${status}`}>
       <span className="status-dot" />
@@ -1023,6 +1170,7 @@ function AppContent({
         {issueTag(task)}
         <h3>{task.title}</h3>
       </button>
+      {taskByline(task)}
       {task.labels.length > 0 && (
         <div className="labels">
           {task.labels.map((l) => (
@@ -1052,14 +1200,17 @@ function AppContent({
             </span>
           )}
           <span
-            className="avatar"
-            title={
-              members.find((m) => m.id === task.assignee_id)?.name ||
-              t("unassigned")
-            }
+            className="task-avatars"
+            title={taskAssignees(task) || t("unassigned")}
           >
-            {members.find((m) => m.id === task.assignee_id)?.name.slice(0, 1) ||
-              "–"}
+            {taskPeople(task)
+              .slice(0, 3)
+              .map((person) => (
+                <Avatar key={person.id} person={person} />
+              ))}
+            {taskPeople(task).length > 3 && (
+              <span className="avatar">+{taskPeople(task).length - 3}</span>
+            )}
           </span>
         </span>
       </div>
@@ -1470,6 +1621,7 @@ function AppContent({
             <button
               key={s}
               className={section === s ? "active" : ""}
+              aria-current={section === s ? "page" : undefined}
               onClick={() => {
                 setSection(s);
                 setMobile(false);
@@ -1509,6 +1661,7 @@ function AppContent({
             <button
               key={p.id}
               className={p.id === pid ? "active" : ""}
+              aria-current={p.id === pid ? "true" : undefined}
               onClick={() => {
                 setPid(p.id);
                 setSection("tasks");
@@ -1517,6 +1670,14 @@ function AppContent({
             >
               <span className="project-dot" style={{ background: p.color }} />
               <span>{p.name}</span>
+              {!!p.restricted && (
+                <span
+                  className="project-restriction"
+                  title={t("privateProject")}
+                >
+                  <LockKeyhole size={13} aria-label={t("privateProject")} />
+                </span>
+              )}
               {!!p.archived && <Archive size={13} />}
             </button>
           ))}
@@ -1579,7 +1740,7 @@ function AppContent({
             ))}
           </nav>
           <div className="user-block">
-            <span className="avatar large">{user.name.slice(0, 1)}</span>
+            <Avatar className="large" person={user} />
             <span>
               <strong>{user.name}</strong>
               <small>
@@ -1657,10 +1818,7 @@ function AppContent({
           <div className={`page-header section-${section}`}>
             <div>
               <h1>
-                {t(section)}
-                {project && ["overview", "tasks"].includes(section) && (
-                  <span className="project-title">{project.name}</span>
-                )}
+                {project && section === "tasks" ? project.name : t(section)}
               </h1>
               <p>
                 {section === "overview"
@@ -1679,6 +1837,23 @@ function AppContent({
               </p>
             </div>
             <div className="header-actions">
+              {project && section === "tasks" && canManage && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("projectAccess")}
+                  title={t("projectAccess")}
+                  onClick={() =>
+                    open(
+                      "project",
+                      { ...project, archived: !!project.archived },
+                      false,
+                    )
+                  }
+                >
+                  <LockKeyhole size={16} />
+                </Button>
+              )}
               {pid && ["overview", "tasks", "settings"].includes(section) && (
                 <ProjectTransfer
                   projectId={pid}
@@ -1812,7 +1987,7 @@ function AppContent({
                       [
                         t("unassigned"),
                         tasks.filter(
-                          (x) => !x.assignee_id && x.status !== "done",
+                          (x) => !x.assignee_ids.length && x.status !== "done",
                         ).length,
                         Users,
                       ],
@@ -1852,13 +2027,13 @@ function AppContent({
                       </div>
                       {tasks.filter(
                         (x) =>
-                          x.assignee_id === user.id &&
+                          x.assignee_ids.includes(user.id) &&
                           !["done", "cancelled"].includes(x.status),
                       ).length
                         ? tasks
                             .filter(
                               (x) =>
-                                x.assignee_id === user.id &&
+                                x.assignee_ids.includes(user.id) &&
                                 !["done", "cancelled"].includes(x.status),
                             )
                             .slice(0, 6)
@@ -2245,6 +2420,7 @@ function AppContent({
                                 >
                                   {task.title}
                                 </button>
+                                {taskByline(task)}
                               </td>
                               <td data-label={t("status")}>
                                 {statusBadge(task.status)}
@@ -2257,8 +2433,7 @@ function AppContent({
                                 </span>
                               </td>
                               <td data-label={t("assignee_id")}>
-                                {members.find((m) => m.id === task.assignee_id)
-                                  ?.name || "–"}
+                                {taskAssignees(task) || "–"}
                               </td>
                               <td data-label={t("due_date")}>
                                 {formatDate(task.due_date)}
@@ -2523,9 +2698,7 @@ function AppContent({
                           <tr key={m.id}>
                             <td>
                               <span className="member-name">
-                                <span className="avatar">
-                                  {m.name.slice(0, 1)}
-                                </span>
+                                <Avatar person={m} />
                                 {m.name}
                               </span>
                             </td>
@@ -2642,6 +2815,45 @@ function AppContent({
               )}
               {section === "settings" && (
                 <div className="settings-grid">
+                  <section className="panel settings-panel profile-panel">
+                    <h2>{t("profile")}</h2>
+                    <div className="profile-identity">
+                      <Avatar person={user} className="profile-avatar" />
+                      <div>
+                        <strong>{user.name}</strong>
+                        <p dir="ltr">{user.email}</p>
+                      </div>
+                    </div>
+                    <div className="profile-controls">
+                      <input
+                        id="profile-photo"
+                        type="file"
+                        className="sr-only"
+                        aria-label={t("uploadPhoto")}
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          event.currentTarget.value = "";
+                          if (file) void changePhoto(file);
+                        }}
+                      />
+                      <label className="photo-upload" htmlFor="profile-photo">
+                        <Camera size={16} /> {t("uploadPhoto")}
+                      </label>
+                      {user.photo_revision && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void changePhoto()}
+                        >
+                          {t("removePhoto")}
+                        </Button>
+                      )}
+                    </div>
+                    <p className="muted">{t("photoHint")}</p>
+                  </section>
                   <McpIntegrations locale={locale} admin={user.admin === 1} />
                   {user.admin === 1 && <Updates locale={locale} />}
                   <section className="panel settings-panel">
@@ -2709,6 +2921,7 @@ function AppContent({
                             await api(`/projects/${pid}`, "PUT", {
                               ...project,
                               archived: !project.archived,
+                              restricted: !!project.restricted,
                             });
                             await loadWorkspace();
                           } catch (e) {
@@ -2923,6 +3136,68 @@ function AppContent({
                   );
                 })}
               </div>
+              {editor.kind === "project" && (
+                <fieldset className="project-access-editor">
+                  <legend>{t("projectAccess")}</legend>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!editor.data.restricted}
+                      onChange={(event) =>
+                        setEditor({
+                          ...editor,
+                          data: {
+                            ...editor.data,
+                            restricted: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    {t("selectedMembers")}
+                  </label>
+                  <p className="muted">
+                    {t(
+                      editor.data.restricted
+                        ? "projectAccessHint"
+                        : "everyoneInWorkspace",
+                    )}
+                  </p>
+                  {!!editor.data.restricted && (
+                    <div className="project-access-list">
+                      {members
+                        .filter((m) => m.active && m.role !== "admin")
+                        .map((member) => {
+                          const selected =
+                            (editor.data.member_ids as string[] | undefined) ||
+                            [];
+                          return (
+                            <label key={member.id}>
+                              <input
+                                type="checkbox"
+                                checked={selected.includes(member.id)}
+                                onChange={(event) =>
+                                  setEditor({
+                                    ...editor,
+                                    data: {
+                                      ...editor.data,
+                                      member_ids: event.target.checked
+                                        ? [...selected, member.id]
+                                        : selected.filter(
+                                            (id) => id !== member.id,
+                                          ),
+                                    },
+                                  })
+                                }
+                              />
+                              <Avatar person={member} />
+                              {member.name}
+                            </label>
+                          );
+                        })}
+                    </div>
+                  )}
+                </fieldset>
+              )}
               {editor.kind === "task" && (
                 <p className="workflow-note template-hint">
                   {t("recurrenceHint")}
@@ -2973,6 +3248,21 @@ function AppContent({
           {detail && (
             <>
               <div className="detail-actions">
+                {writable &&
+                  (detail.assignee_ids.includes(user.id) ? (
+                    <Badge className="join-confirmation" variant="secondary">
+                      {t("joinedTask")}
+                    </Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void joinTask(detail)}
+                    >
+                      <UserPlus size={15} />
+                      {t("joinTask")}
+                    </Button>
+                  ))}
                 {writable && (
                   <Button
                     variant="outline"
@@ -3058,7 +3348,13 @@ function AppContent({
                     {comments.map((c) => (
                       <article key={c.id}>
                         <header>
-                          <span className="avatar">{c.name.slice(0, 1)}</span>
+                          <Avatar
+                            person={
+                              members.find(
+                                (member) => member.id === c.user_id,
+                              ) || { id: c.user_id, name: c.name }
+                            }
+                          />
                           <strong>{c.name}</strong>
                           <time>{formatDate(c.created_at)}</time>
                         </header>
@@ -3089,11 +3385,9 @@ function AppContent({
                 <dl className="detail-properties">
                   {[
                     ["priority", t(detail.priority)],
-                    [
-                      "assignee_id",
-                      members.find((x) => x.id === detail.assignee_id)?.name ||
-                        t("unassigned"),
-                    ],
+                    ["assignee_id", taskAssignees(detail) || t("unassigned")],
+                    ["createdBy", detail.created_by_name || "–"],
+                    ["createdOn", formatDate(detail.created_at)],
                     [
                       "sprint_id",
                       sprints.find((x) => x.id === detail.sprint_id)?.name ||
@@ -3203,9 +3497,7 @@ function AppContent({
       add("status", { options: optionList(statuses) });
       add("priority", { options: optionList(priorities) });
       add("assignee_id", {
-        options: members
-          .filter((m) => m.active)
-          .map((m) => ({ id: m.id, name: m.name })),
+        options: assignableMembers.map((m) => ({ id: m.id, name: m.name })),
         nullable: true,
       });
       add("sprint_id", {
