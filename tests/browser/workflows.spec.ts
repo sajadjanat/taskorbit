@@ -77,6 +77,71 @@ async function saveCreated(page: Page, resource: string) {
   await expect(page.getByRole("dialog")).not.toBeVisible();
 }
 
+test("project access, task creator and joining, and profile photo controls", async ({
+  page,
+  request,
+}, info) => {
+  const { ws, project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-collaboration`,
+  );
+  const teammate = await request.post(
+    `/api/workspaces/${ws.id}/members/create`,
+    {
+      data: {
+        name: "Design teammate",
+        email: `design-${info.project.name}@example.test`,
+        password: "test-password-123",
+      },
+    },
+  );
+  expect(teammate.ok()).toBeTruthy();
+  await nav(page, /Work items/);
+  await page
+    .getByRole("button", { name: "Project access", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Selected members").check();
+  await dialog.getByLabel("Design teammate").check();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const projects = await (
+    await request.get(`/api/workspaces/${ws.id}/projects`)
+  ).json();
+  expect(projects[0].restricted).toBe(true);
+  expect(projects[0].member_ids).toEqual([(await teammate.json()).id]);
+
+  await page
+    .locator(".header-actions")
+    .getByRole("button", { name: "New work item", exact: true })
+    .click();
+  await dialog
+    .getByLabel("Title", { exact: true })
+    .fill("Review first concept");
+  await saveCreated(page, `/projects/${project.id}/tasks`);
+  await page.getByRole("button", { name: /Review first concept/ }).click();
+  await expect(dialog.getByText("Created by", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Created on", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Join task" }).click();
+  await expect(
+    dialog.getByText("Assigned to you", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await nav(page, /^Settings$/);
+  await page.getByLabel("Upload photo").setInputFiles("public/icon-192.png");
+  const avatar = page.locator(".profile-avatar img");
+  await expect(avatar).toBeVisible();
+  await expect
+    .poll(() =>
+      avatar.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Remove photo" }).click();
+  await expect(avatar).toHaveCount(0);
+});
+
 test("team account creation, Persian filter direction and glass themes", async ({
   page,
   request,
