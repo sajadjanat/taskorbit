@@ -1,0 +1,48 @@
+name: Merge pull request to main
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number
+        required: true
+        type: string
+      head_sha:
+        description: Full SHA of the reviewed pull request commit
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Check and merge the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ || ! "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo 'Enter a positive PR number and a full lowercase commit SHA.' >&2
+            exit 1
+          fi
+
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg sha "$HEAD_SHA" \
+            '.state == "open" and .draft == false and .base.ref == "main" and .head.sha == $sha' \
+            <<< "$pr" > /dev/null; then
+            echo 'Use an open, non-draft PR targeting main with the reviewed commit SHA.' >&2
+            exit 1
+          fi
+
+          gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
