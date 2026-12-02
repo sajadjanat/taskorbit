@@ -20,6 +20,9 @@ export function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,name TEXT NOT NULL,filters TEXT NOT NULL DEFAULT '{}');
     CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,size INTEGER NOT NULL,content BLOB NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS links(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,target_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,type TEXT NOT NULL CHECK(type IN ('related','blocks')),UNIQUE(task_id,target_id,type),CHECK(task_id!=target_id));
+    CREATE TABLE IF NOT EXISTS project_members(project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(project_id,user_id));
+    CREATE TABLE IF NOT EXISTS task_participants(task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(task_id,user_id));
+    CREATE TABLE IF NOT EXISTS profile_photos(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL,content BLOB NOT NULL,revision TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS task_project ON tasks(project_id,status);
     CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
     CREATE UNIQUE INDEX IF NOT EXISTS one_active_sprint ON sprints(project_id) WHERE status='active';
@@ -37,6 +40,7 @@ export function openDatabase(file) {
       "TEXT REFERENCES tasks(id) ON DELETE SET NULL",
     ],
     ["sprints", "capacity", "INTEGER NOT NULL DEFAULT 0"],
+    ["projects", "restricted", "INTEGER NOT NULL DEFAULT 0"],
   ]) {
     if (
       !db

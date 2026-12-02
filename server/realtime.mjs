@@ -1,3 +1,5 @@
+import { projectAccessSql, projectAccessParams } from "./project-access.mjs";
+
 // Same-origin, session-authenticated invalidation events. Work data stays behind the normal API.
 export function createRealtime(db) {
   const clients = new Set();
@@ -32,7 +34,16 @@ export function createRealtime(db) {
       }
       if (scope.affectedUsers?.has(user.id)) {
         send(client, "changed", { kind: "access" });
-      } else if (scope.workspace_id && visible(user, scope.workspace_id)) {
+      } else if (
+        scope.workspace_id &&
+        visible(user, scope.workspace_id) &&
+        (!scope.project_id ||
+          db
+            .prepare(
+              `SELECT 1 FROM projects p WHERE p.id=? AND ${projectAccessSql}`,
+            )
+            .get(scope.project_id, ...projectAccessParams(user)))
+      ) {
         send(client, "changed", {
           kind: scope.project_id ? "project" : "workspace",
           workspace_id: scope.workspace_id,
@@ -55,15 +66,20 @@ export function createRealtime(db) {
     }
     if (route === "/api/workspaces")
       return { admin: true, affectedUsers: new Set([req.user.id]) };
-    if ((match = route.match(/^\/api\/admin\/users(?:\/([^/]+))?$/))) {
+    if (
+      route === "/api/me/photo" ||
+      (match = route.match(/^\/api\/admin\/users(?:\/([^/]+))?$/))
+    ) {
       const affectedUsers = new Set();
-      if (match[1]) {
-        affectedUsers.add(match[1]);
+      const uid =
+        match?.[1] || (route === "/api/me/photo" ? req.user.id : null);
+      if (uid) {
+        affectedUsers.add(uid);
         for (const u of db
           .prepare(
             "SELECT DISTINCT b.user_id FROM members a JOIN members b ON a.workspace_id=b.workspace_id WHERE a.user_id=?",
           )
-          .all(match[1]))
+          .all(uid))
           affectedUsers.add(u.user_id);
       }
       return { admin: true, affectedUsers };
@@ -80,8 +96,17 @@ export function createRealtime(db) {
           : kind === "attachments" || kind === "links"
             ? `SELECT p.workspace_id,p.id AS project_id FROM ${kind} r JOIN tasks t ON t.id=r.task_id JOIN projects p ON p.id=t.project_id WHERE r.id=?`
             : `SELECT p.workspace_id,p.id AS project_id FROM ${kind} r JOIN projects p ON p.id=r.project_id WHERE r.id=?`;
-      const resource = kind === "tasks" ? route.split("/")[4] || "tasks" : kind;
-      return { ...db.prepare(sql).get(id), resource };
+      const subresource = route.split("/")[4];
+      const resource =
+        kind === "tasks" && subresource !== "join"
+          ? subresource || "tasks"
+          : kind;
+      const scope = db.prepare(sql).get(id);
+      // Changing a project can grant or revoke access. Send a workspace refresh
+      // without disclosing the project ID to anyone who can no longer see it.
+      if (kind === "projects" && !subresource && req.method === "PUT")
+        return { workspace_id: scope?.workspace_id, resource: "projects" };
+      return { ...scope, resource };
     }
     return {};
   }

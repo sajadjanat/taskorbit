@@ -3,6 +3,11 @@ export { parseCsv } from "../shared/csv.mjs";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { transaction } from "./db.mjs";
+import {
+  projectAccessSql as accessSql,
+  projectAccessParams,
+  projectMemberSql,
+} from "./project-access.mjs";
 
 const templates = {
   software: {
@@ -118,9 +123,7 @@ export function mountWorkflows(
 ) {
   const uid = z.string().uuid();
   const today = () => new Date().toISOString().slice(0, 10);
-  const accessSql =
-    "(?=1 OR EXISTS(SELECT 1 FROM members m WHERE m.workspace_id=p.workspace_id AND m.user_id=?))";
-  const permitted = (req) => [Number(!!req.user.admin), req.user.id];
+  const permitted = (req) => projectAccessParams(req.user);
 
   function snapshot(sid, force = false) {
     if (!sid) return;
@@ -147,9 +150,10 @@ export function mountWorkflows(
     if (
       !db
         .prepare(
-          "SELECT 1 FROM users u JOIN members m ON m.user_id=u.id JOIN projects p ON p.workspace_id=m.workspace_id WHERE u.id=? AND u.active=1 AND p.id=?",
+          `SELECT 1 FROM users u JOIN projects p ON p.id=?
+           WHERE u.id=? AND u.active=1 AND ${projectMemberSql("u.id")}`,
         )
-        .get(userId, t.project_id)
+        .get(t.project_id, userId)
     )
       return;
     db.prepare(
@@ -232,7 +236,7 @@ export function mountWorkflows(
   }
   function afterComment(req, t) {
     const recipients = new Set([
-      t.assignee_id,
+      ...decode(t).assignee_ids,
       t.created_by,
       ...db
         .prepare("SELECT DISTINCT user_id FROM comments WHERE task_id=?")
@@ -308,9 +312,17 @@ export function mountWorkflows(
   app.get("/api/notifications", (req, res) => {
     const reminderTasks = db
       .prepare(
-        `SELECT t.* FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.archived=0 AND ${accessSql} AND t.assignee_id=? AND t.status NOT IN ('done','cancelled') AND t.due_date<=?`,
+        `SELECT t.* FROM tasks t JOIN projects p ON p.id=t.project_id
+         WHERE p.archived=0 AND ${accessSql} AND
+         (t.assignee_id=? OR EXISTS (SELECT 1 FROM task_participants j WHERE j.task_id=t.id AND j.user_id=?))
+         AND t.status NOT IN ('done','cancelled') AND t.due_date<=?`,
       )
-      .all(...permitted(req), req.user.id, nextDueDate(today(), "daily"));
+      .all(
+        ...permitted(req),
+        req.user.id,
+        req.user.id,
+        nextDueDate(today(), "daily"),
+      );
     for (const t of reminderTasks) {
       const dedupe = `due:${req.user.id}:${t.id}:${t.due_date}`;
       const kind = t.due_date < today() ? "overdue" : "due";
@@ -417,7 +429,16 @@ export function mountWorkflows(
       .reduce((sum, t) => sum + t.estimate, 0);
     const workload = db
       .prepare(
-        "SELECT t.assignee_id,u.name,COUNT(*) AS items,SUM(t.estimate) AS points,SUM(CASE WHEN t.status='done' THEN t.estimate ELSE 0 END) AS completed FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id WHERE t.sprint_id=? AND t.status!='cancelled' GROUP BY t.assignee_id ORDER BY points DESC",
+        `WITH sprint_tasks AS (SELECT * FROM tasks WHERE sprint_id=? AND status!='cancelled'),
+         assignments AS (
+           SELECT id,assignee_id FROM sprint_tasks t
+           WHERE t.assignee_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM task_participants j WHERE j.task_id=t.id)
+           UNION SELECT j.task_id,j.user_id FROM task_participants j JOIN sprint_tasks t ON t.id=j.task_id
+         )
+         SELECT a.assignee_id,u.name,COUNT(*) AS items,SUM(t.estimate) AS points,
+         SUM(CASE WHEN t.status='done' THEN t.estimate ELSE 0 END) AS completed
+         FROM assignments a JOIN sprint_tasks t ON t.id=a.id LEFT JOIN users u ON u.id=a.assignee_id
+         GROUP BY a.assignee_id ORDER BY points DESC`,
       )
       .all(s.id);
     res.json({
@@ -612,9 +633,10 @@ export function mountWorkflows(
           t.assignee_email &&
           db
             .prepare(
-              "SELECT u.id FROM users u JOIN members m ON m.user_id=u.id WHERE u.email=? AND m.workspace_id=? AND u.active=1",
+              `SELECT u.id FROM users u JOIN projects p ON p.id=? WHERE u.email=? AND u.active=1
+               AND ${projectMemberSql("u.id")}`,
             )
-            .get(String(t.assignee_email).toLowerCase(), p.workspace_id)?.id;
+            .get(p.id, String(t.assignee_email).toLowerCase())?.id;
         if ((t.assignee_id || t.assignee_email) && !assignee) unassigned++;
         const v = taskSchema.parse({
           ...t,
