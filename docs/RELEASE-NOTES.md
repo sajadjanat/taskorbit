@@ -1,4 +1,13 @@
-# TaskOrbit 0.2.2 — cleaner mobile workspace
+# TaskOrbit 0.3.0 — project access and collaboration
+
+- Refreshed desktop and mobile layouts, navigation, task cards and scrollbars using TaskOrbit's existing light and dark colors.
+- Workspace managers can restrict a project to selected workspace members. Existing projects are shared by default. Workspace and instance administrators retain access.
+- Work items display the creator and creation date. Members with write access can join a task as an assignee while keeping existing assignees.
+- Users can upload, replace or remove a profile photo.
+- The database update is additive. Back up the full persistent volume before upgrading. Existing accounts, sessions and work remain in that volume.
+- Local verification covers Chromium and responsive browser layouts. Native platform builds, updater signatures, Android APK signing and the container image are gated by release CI. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.2.2
 
 - Added a fixed bottom navigation for Overview, Work items, Team and More, with safe-area spacing and accessible page selection.
 - Mobile boards display one full-width status column at a time. Status tabs expose counts, support keyboard arrows in both reading directions and follow the selected status filter. Desktop boards retain all columns.
