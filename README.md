@@ -115,7 +115,7 @@ cd taskorbit
 docker compose up -d --build
 ```
 
-Open `http://localhost:4310`. Create the first administrator and workspace. There is no default password. Public registration closes after this account is created. Workspace administrators can use **Team → Create user** to create an ordinary login and membership together, or **Add member** for an existing email. Share initial passwords privately; invitation emails are not sent. A workspace is the permission boundary: all its members can see its projects. **Settings → Appearance** provides persistent Light/Dark choices with glass surfaces; Persian and Arabic filters follow RTL direction.
+Open `http://localhost:4310`. Create the first administrator and workspace. There is no default password. Public registration closes after this account is created. Workspace administrators can use **Team → Create user** to create an ordinary login and membership together, or **Add member** for an existing email. Share initial passwords privately; invitation emails are not sent. Projects are shared with the workspace by default. In the project editor, use **Project access** to restrict a project to selected members. Workspace and instance administrators keep access. **Settings → Appearance** provides persistent Light/Dark choices with glass surfaces; Persian and Arabic filters follow RTL direction.
 
 To use the published multi-architecture image instead of building from source:
 
