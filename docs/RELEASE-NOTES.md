@@ -1,4 +1,9 @@
-# TaskOrbit 0.3.0 — project access and collaboration
+# TaskOrbit 0.3.1 — inbox date rendering fix
+
+- Inbox timestamps with a UTC suffix or an explicit timezone offset keep that offset. SQLite timestamps without an offset are interpreted as UTC. Invalid or missing dates display a dash while the inbox stays usable.
+- The same formatter handles dates shown on work items, activity and sprint reports. No database changes are part of this fix.
+
+## Included from 0.3.0
 
 - Refreshed desktop and mobile layouts, navigation, task cards and scrollbars using TaskOrbit's existing light and dark colors.
 - Workspace managers can restrict a project to selected workspace members. Existing projects are shared by default. Workspace and instance administrators retain access.
@@ -45,7 +50,7 @@
 
 Back up your complete data volume, upgrade the server, then reload open web/PWA clients. Schema version 3 is additive and retains existing accounts, sessions, tasks and references. SMTP recovery requires private server configuration; see the [recovery guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/PASSWORD-RECOVERY.md). See the [workflow guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/WORKFLOWS.md) for import limits and recurrence/history behavior.
 
-The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.0`; `stable` advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
+The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.1`; `stable` advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
 
 ## Verification limits
 
