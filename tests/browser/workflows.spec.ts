@@ -236,7 +236,7 @@ test("quick task drafts, persistent checklist, and settings sections", async ({
   await expect(
     dialog.getByRole("heading", { name: "Release notes" }),
   ).toBeVisible();
-  await dialog.getByRole("checkbox", { name: "Verify backup" }).check();
+  await dialog.getByRole("checkbox", { name: "Verify backup" }).click();
   await expect(
     dialog.getByRole("checkbox", { name: "Verify backup" }),
   ).toBeChecked();

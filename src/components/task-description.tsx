@@ -21,7 +21,10 @@ export function TaskDescription({
 }) {
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("");
-  const items = taskChecklist(description);
+  const [pendingDescription, setPendingDescription] = useState<string | null>(
+    null,
+  );
+  const items = taskChecklist(pendingDescription ?? description);
   const lines = description.split("\n");
   let nextLine = 0;
   const blocks = items.map((item) => {
@@ -81,6 +84,16 @@ export function TaskDescription({
       setAdding(false);
     }
   }
+  async function toggleItem(line: number, checked: boolean) {
+    if (!editable || busy || pendingDescription !== null) return;
+    const next = setChecklistItem(description, line, checked);
+    setPendingDescription(next);
+    try {
+      await onSave(next);
+    } finally {
+      setPendingDescription(null);
+    }
+  }
   return (
     <div className="task-description" dir="auto">
       {blocks.map(({ before, item }) => (
@@ -89,15 +102,9 @@ export function TaskDescription({
           <Checkbox
             label={item.label}
             checked={item.checked}
-            disabled={!editable || busy}
+            disabled={!editable || busy || pendingDescription !== null}
             onChange={(event) =>
-              void onSave(
-                setChecklistItem(
-                  description,
-                  item.line,
-                  event.currentTarget.checked,
-                ),
-              )
+              void toggleItem(item.line, event.currentTarget.checked)
             }
           />
         </Fragment>
