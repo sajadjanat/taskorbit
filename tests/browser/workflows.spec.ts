@@ -402,6 +402,53 @@ test("import preview, JSON download, sprint report and inbox work in Persian wit
   ).toBe(true);
 });
 
+test.describe("inbox timestamp formats", () => {
+  test.use({ timezoneId: "UTC", locale: "en-US" });
+
+  test("opens and closes inbox with zoned, SQLite, and invalid dates", async ({
+    page,
+    request,
+  }, info) => {
+    const examples = [
+      ["UTC instant", "2026-10-08T19:00:00Z", "Oct 8, 2026"],
+      ["Offset crosses midnight", "2026-10-08T22:30:00-03:00", "Oct 9, 2026"],
+      ["SQLite timestamp", "2026-10-08 19:00:00", "Oct 8, 2026"],
+      ["Invalid timestamp", "not-a-date", "–"],
+      ["Missing timestamp", null, "–"],
+      ["Invalid calendar date", "2026-02-31T12:00:00Z", "–"],
+    ] as const;
+    await page.route("**/api/notifications", (route) =>
+      route.fulfill({
+        json: {
+          unread: examples.length,
+          items: examples.map(([title, created_at], index) => ({
+            id: String(index),
+            title,
+            created_at,
+            reference: "FLOW-1",
+            kind: "assigned",
+            read: 0,
+            actor: null,
+          })),
+        },
+      }),
+    );
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await workspace(page, request, `${info.project.name}-inbox-dates`);
+    await page.getByRole("button", { name: /^Inbox/ }).click();
+    const inbox = page.getByRole("dialog", { name: "Inbox" });
+    for (const [title, , expected] of examples)
+      await expect(
+        inbox.getByRole("button", { name: new RegExp(title) }),
+      ).toContainText(`FLOW-1 · ${expected}`);
+    await page.keyboard.press("Escape");
+    await expect(inbox).not.toBeVisible();
+    await expect(page.locator(".page-header h1")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
 test("recovery provides administrator help when mail is not configured", async ({
   page,
 }, info) => {
