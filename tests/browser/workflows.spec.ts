@@ -410,9 +410,9 @@ test.describe("inbox timestamp formats", () => {
     request,
   }, info) => {
     const examples = [
-      ["UTC instant", "2026-10-08T19:00:00Z", "Oct 8, 2026"],
-      ["Offset crosses midnight", "2026-10-08T22:30:00-03:00", "Oct 9, 2026"],
-      ["SQLite timestamp", "2026-10-08 19:00:00", "Oct 8, 2026"],
+      ["UTC instant", "2026-10-08T19:00:00Z", "8 Oct 2026"],
+      ["Offset crosses midnight", "2026-10-08T22:30:00-03:00", "9 Oct 2026"],
+      ["SQLite timestamp", "2026-10-08 19:00:00", "8 Oct 2026"],
       ["Invalid timestamp", "not-a-date", "–"],
       ["Missing timestamp", null, "–"],
       ["Invalid calendar date", "2026-02-31T12:00:00Z", "–"],
