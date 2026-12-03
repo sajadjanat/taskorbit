@@ -249,8 +249,12 @@ test("board controls follow reading direction and project row actions persist", 
   );
   await expect(dialog.locator(".detail-delete")).toBeVisible();
   await dialog.locator(".detail-delete").click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  await page.keyboard.press("Escape");
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toBeVisible();
+  await confirmation
+    .getByRole("button", { name: "انصراف", exact: true })
+    .click();
+  await expect(confirmation).not.toBeVisible();
   await expect(
     dialog.getByText("Check board detail", { exact: true }),
   ).toBeVisible();
