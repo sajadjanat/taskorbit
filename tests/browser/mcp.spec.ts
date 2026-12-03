@@ -26,6 +26,7 @@ test("MCP settings create a token once, generate agent configs and revoke access
     .locator(".main-nav")
     .getByRole("button", { name: /Settings/ })
     .click();
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click();
   const panel = page.locator(".mcp-panel");
   await expect(
     panel.getByRole("heading", { name: "AI integrations · MCP" }),

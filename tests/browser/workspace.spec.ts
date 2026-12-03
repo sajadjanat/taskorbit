@@ -73,6 +73,9 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
     .getByLabel("Description", { exact: true })
     .fill("Keep the setup short and clear.\nSupport Persian and English.");
   await dialog
+    .getByRole("button", { name: "More options", exact: true })
+    .click();
+  await dialog
     .getByLabel("Labels (comma separated)")
     .fill("design, onboarding");
   await dialog.getByLabel("Estimate (points)").fill("3");
@@ -88,6 +91,9 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
   await expect(
     dialog.getByText("Ready for review.", { exact: true }),
   ).toBeVisible();
+  await dialog
+    .getByText("Attachments and dependencies", { exact: true })
+    .click();
   await dialog.locator("input[type=file]").setInputFiles({
     name: "brief.txt",
     mimeType: "text/plain",
@@ -136,7 +142,7 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
     await expect(
       page
         .locator(mobile ? ".mobile-bottom-nav" : ".main-nav")
-        .getByRole("button", { name: new RegExp(`^${taskLabel}`) }),
+        .getByRole("button", { name: new RegExp(`^${taskLabel}(?:\\s\\d+)?$`) }),
     ).toBeVisible();
   }
   await page.getByRole("button", { name: "برد", exact: true }).click();

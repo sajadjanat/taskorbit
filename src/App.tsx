@@ -68,6 +68,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Button as KitButton } from "@telefonchy/react";
+import { WorkspaceSettings } from "./components/workspace-settings";
+import { MyWork } from "./components/my-work";
+import { TaskDescription } from "./components/task-description";
+import { taskChecklist } from "./lib/task-checklist";
+import { workspaceCopy } from "./lib/workspace-copy";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -131,6 +137,7 @@ import {
 
 type Section =
   | "overview"
+  | "myWork"
   | "tasks"
   | "sprints"
   | "modules"
@@ -395,6 +402,11 @@ function AppContent({
   const [compact, setCompact] = useState(
     () => matchMedia("(max-width: 760px)").matches,
   );
+  const copy = workspaceCopy(locale);
+  const [allTaskFields, setAllTaskFields] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const taskDrafts = useRef(new Map<string, Record<string, unknown>>());
+  const taskDraftKey = useRef("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mobileStatus, setMobileStatus] = useState("todo");
   const sidebarRef = useRef<HTMLElement>(null);
@@ -466,7 +478,11 @@ function AppContent({
     [activities, setActivities] = useState<Activity[]>([]),
     [members, setMembers] = useState<User[]>([]),
     [users, setUsers] = useState<User[]>([]);
-  const [section, setSection] = useState<Section>("overview"),
+  const [section, setSection] = useState<Section>(() =>
+      new URLSearchParams(location.search).get("view") === "my-work"
+        ? "myWork"
+        : "overview",
+    ),
     [mode, setMode] = useState<"board" | "list" | "timeline">("board"),
     [filters, setFilters] = useState<Filters>(blankFilters),
     [mobile, setMobile] = useState(false),
@@ -575,6 +591,7 @@ function AppContent({
   }, [locale]);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("taskorbit.theme", dark ? "dark" : "light");
     document
       .querySelector('meta[name="theme-color"]')
@@ -905,22 +922,23 @@ function AppContent({
       setPendingResource("");
     }
   }, [pendingResource, pages, sprints, section]);
-  function navigateResult(result: SearchResult) {
+  function navigateResult(result: SearchResult, keepMyWork = false) {
     setError("");
     setDetail(null);
     setEditor(null);
     setWid(result.workspace_id);
     setPid(result.project_id);
     setMobile(false);
-    setSection(
-      result.kind === "sprint"
-        ? "sprints"
-        : result.kind === "page"
-          ? "pages"
-          : result.kind === "project"
-            ? "overview"
-            : "tasks",
-    );
+    if (!keepMyWork)
+      setSection(
+        result.kind === "sprint"
+          ? "sprints"
+          : result.kind === "page"
+            ? "pages"
+            : result.kind === "project"
+              ? "overview"
+              : "tasks",
+      );
     setPendingTask(result.kind === "task" ? result.id : "");
     setPendingResource(
       ["page", "sprint"].includes(result.kind) ? result.id : "",
@@ -1053,11 +1071,14 @@ function AppContent({
   ) => {
     setError("");
     setMobile(false);
+    setAllTaskFields(false);
+    setRestoredDraft(false);
+    taskDraftKey.current = "";
     setEditor({ kind, data, isNew });
   };
   async function saveEditor(e: FormEvent) {
     e.preventDefault();
-    if (!editor) return;
+    if (!editor || busy) return;
     setBusy(true);
     setError("");
     const { kind, data, isNew } = editor;
@@ -1146,6 +1167,8 @@ function AppContent({
         method = "PUT";
       }
       const result = await api<Record<string, unknown>>(url, method, body);
+      if (kind === "task" && isNew)
+        taskDrafts.current.delete(taskDraftKey.current);
       setEditor(null);
       if (kind === "password") {
         setUser(null);
@@ -1182,6 +1205,29 @@ function AppContent({
       await loadProject().catch(() => {});
     }
   }
+  async function updateTaskDetail(task: Task, changes: Partial<Task>) {
+    if (!writable || busy) return false;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await api<Task>(`/tasks/${task.id}`, "PUT", {
+        ...task,
+        ...changes,
+      });
+      setTasks((current) =>
+        current.map((item) => (item.id === task.id ? updated : item)),
+      );
+      setDetail((current) => (current?.id === task.id ? updated : current));
+      return true;
+    } catch (e) {
+      showError(e);
+      if (e instanceof ApiError && e.status === 409)
+        await loadProject().catch(() => {});
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
   async function sendComment(e: FormEvent) {
     e.preventDefault();
     if (!detail || !comment.trim()) return;
@@ -1212,8 +1258,18 @@ function AppContent({
       setBusy(false);
     }
   }
-  const newTask = (overrides: Record<string, unknown> = {}) =>
-    open("task", { ...blankTask, ...overrides });
+  const newTask = (overrides: Record<string, unknown> = {}) => {
+    const key = JSON.stringify([
+      user?.id,
+      pid,
+      overrides.status,
+      overrides.parent_id,
+    ]);
+    const draft = taskDrafts.current.get(key);
+    open("task", draft ?? { ...blankTask, ...overrides });
+    taskDraftKey.current = key;
+    setRestoredDraft(!!draft);
+  };
   const openProjectAccess = (entry: Project) =>
     open("project", { ...entry, accessOnly: true }, false);
   async function toggleProjectArchive(entry: Project) {
@@ -1286,69 +1342,86 @@ function AppContent({
       {t(status)}
     </Badge>
   );
-  const taskCard = (task: Task) => (
-    <article
-      key={task.id}
-      className="task-card"
-      draggable={writable}
-      onDragStart={(e) => e.dataTransfer.setData("text/taskorbit", task.id)}
-    >
-      <button
-        className="task-open"
-        onClick={() => {
-          setDetail(task);
-          setError("");
-        }}
+  const taskCard = (task: Task) => {
+    const checks = taskChecklist(task.description);
+    const checklistCount = new Intl.NumberFormat(locale);
+    return (
+      <article
+        key={task.id}
+        className="task-card"
+        draggable={writable}
+        onDragStart={(e) => e.dataTransfer.setData("text/taskorbit", task.id)}
       >
-        {issueTag(task)}
-        <h3>{task.title}</h3>
-      </button>
-      {taskByline(task)}
-      {task.labels.length > 0 && (
-        <div className="labels">
-          {task.labels.map((l) => (
-            <Badge key={l} variant="secondary">
-              {l}
-            </Badge>
-          ))}
-        </div>
-      )}
-      <div className="task-meta">
-        <RecurrenceBadge task={task} locale={locale} />
-        <span className={`priority priority-${task.priority}`}>
-          <span /> {t(task.priority)}
-        </span>
-        <span className="meta-end">
-          {task.estimate > 0 && (
-            <span>
-              {task.estimate} {t("points")}
+        <button
+          className="task-open"
+          onClick={() => {
+            setDetail(task);
+            setError("");
+          }}
+        >
+          {issueTag(task)}
+          <h3>{task.title}</h3>
+        </button>
+        {taskByline(task)}
+        {task.labels.length > 0 && (
+          <div className="labels">
+            {task.labels.map((l) => (
+              <Badge key={l} variant="secondary">
+                {l}
+              </Badge>
+            ))}
+          </div>
+        )}
+        <div className="task-meta">
+          <RecurrenceBadge task={task} locale={locale} />
+          {checks.length > 0 && (
+            <span className="card-checklist" title={copy.checklist}>
+              <CheckCheck size={14} aria-hidden="true" />
+              <bdi>
+                {checklistCount.format(
+                  checks.filter((item) => item.checked).length,
+                )}{" "}
+                / {checklistCount.format(checks.length)}
+              </bdi>
             </span>
           )}
-          {task.due_date && (
-            <span
-              className={overdue.some((o) => o.id === task.id) ? "overdue" : ""}
-            >
-              <Clock size={12} />
-              {formatDate(task.due_date)}
-            </span>
-          )}
-          <span
-            className="task-avatars"
-            title={taskAssignees(task) || t("unassigned")}
-          >
-            {taskPeople(task)
-              .slice(0, 3)
-              .map((person) => (
-                <Avatar key={person.id} person={person} />
-              ))}
-            {taskPeople(task).length > 3 && (
-              <span className="avatar">+{taskPeople(task).length - 3}</span>
-            )}
+          <span className={`priority priority-${task.priority}`}>
+            <span /> {t(task.priority)}
           </span>
-        </span>
-      </div>
-    </article>
-  );
+          <span className="meta-end">
+            {task.estimate > 0 && (
+              <span>
+                {task.estimate} {t("points")}
+              </span>
+            )}
+            {task.due_date && (
+              <span
+                className={
+                  overdue.some((o) => o.id === task.id) ? "overdue" : ""
+                }
+              >
+                <Clock size={12} />
+                {formatDate(task.due_date)}
+              </span>
+            )}
+            <span
+              className="task-avatars"
+              title={taskAssignees(task) || t("unassigned")}
+            >
+              {taskPeople(task)
+                .slice(0, 3)
+                .map((person) => (
+                  <Avatar key={person.id} person={person} />
+                ))}
+              {taskPeople(task).length > 3 && (
+                <span className="avatar">+{taskPeople(task).length - 3}</span>
+              )}
+            </span>
+          </span>
+        </div>
+      </article>
+    );
+  };
   const errorBanner = error && (
     <div
       role="alert"
@@ -1760,6 +1833,7 @@ function AppContent({
         <nav className="main-nav">
           {(
             [
+              ["myWork", List],
               ["overview", LayoutDashboard],
               ["tasks", CheckCheck],
               ["sprints", Orbit],
@@ -1975,10 +2049,18 @@ function AppContent({
             <Menu size={18} />
           </Button>
           <div className="breadcrumbs">
-            <span>{workspace?.name || "TaskOrbit"}</span>
+            <span>
+              {section === "myWork"
+                ? "TaskOrbit"
+                : workspace?.name || "TaskOrbit"}
+            </span>
             <ChevronRight size={13} />
-            <span>{project?.name || t("projects")}</span>
-            <ChevronRight size={13} />
+            {section !== "myWork" && (
+              <>
+                <span>{project?.name || t("projects")}</span>
+                <ChevronRight size={13} />
+              </>
+            )}
             <strong>{t(section)}</strong>
           </div>
           <div className="topbar-actions">
@@ -2047,7 +2129,7 @@ function AppContent({
                   <LockKeyhole size={16} />
                 </Button>
               )}
-              {pid && ["overview", "tasks", "settings"].includes(section) && (
+              {pid && ["overview", "tasks"].includes(section) && (
                 <ProjectTransfer
                   projectId={pid}
                   projectName={project?.name || ""}
@@ -2130,7 +2212,25 @@ function AppContent({
               )}
             </div>
           </div>
-          {!pid && !["members", "admin", "settings"].includes(section) ? (
+          {section === "myWork" ? (
+            <MyWork
+              key={user.id}
+              locale={locale}
+              revision={liveRevision}
+              t={t}
+              formatDate={formatDate}
+              onOpen={(item) =>
+                navigateResult(
+                  {
+                    ...item,
+                    kind: "task",
+                    reference: item.identifier + "-" + item.number,
+                  },
+                  true,
+                )
+              }
+            />
+          ) : !pid && !["members", "admin", "settings"].includes(section) ? (
             empty(
               t("projectHint"),
               undefined,
@@ -2206,13 +2306,7 @@ function AppContent({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            setFilters({
-                              ...blankFilters,
-                              assignee_id: user.id,
-                            });
-                            setSection("tasks");
-                          }}
+                          onClick={() => setSection("myWork")}
                         >
                           {t("all")}
                           <ArrowUpRight size={14} />
@@ -3044,116 +3138,175 @@ function AppContent({
                 </>
               )}
               {section === "settings" && (
-                <div className="settings-grid">
-                  <section className="panel settings-panel profile-panel">
-                    <h2>{t("profile")}</h2>
-                    <div className="profile-identity">
-                      <Avatar person={user} className="profile-avatar" />
-                      <div>
-                        <strong>{user.name}</strong>
-                        <p dir="ltr">{user.email}</p>
-                      </div>
-                    </div>
-                    <div className="profile-controls">
-                      <input
-                        id="profile-photo"
-                        type="file"
-                        className="sr-only"
-                        aria-label={t("uploadPhoto")}
-                        accept="image/jpeg,image/png,image/webp"
-                        disabled={busy}
-                        onChange={(event) => {
-                          const file = event.currentTarget.files?.[0];
-                          event.currentTarget.value = "";
-                          if (file) void changePhoto(file);
-                        }}
-                      />
-                      <label className="photo-upload" htmlFor="profile-photo">
-                        <Camera size={16} /> {t("uploadPhoto")}
-                      </label>
-                      {user.photo_revision && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => void changePhoto()}
-                        >
-                          {t("removePhoto")}
-                        </Button>
-                      )}
-                    </div>
-                    <p className="muted">{t("photoHint")}</p>
-                  </section>
-                  <McpIntegrations locale={locale} admin={user.admin === 1} />
-                  {user.admin === 1 && <Updates locale={locale} />}
-                  <section className="panel settings-panel">
-                    <h2>{t("theme")}</h2>
-                    <div className="settings-row">
-                      <span>{t("language")}</span>
-                      {languageControl}
-                    </div>
-                    <div className="settings-row">
-                      <span>{t("theme")}</span>
-                      <div
-                        className="theme-options"
-                        role="group"
-                        aria-label={t("theme")}
-                      >
-                        <Button
-                          variant={!dark ? "secondary" : "ghost"}
-                          size="sm"
-                          aria-pressed={!dark}
-                          onClick={() => setDark(false)}
-                        >
-                          <Sun size={16} />
-                          {t("light")}
-                        </Button>
-                        <Button
-                          variant={dark ? "secondary" : "ghost"}
-                          size="sm"
-                          aria-pressed={dark}
-                          onClick={() => setDark(true)}
-                        >
-                          <Moon size={16} />
-                          {t("dark")}
-                        </Button>
-                      </div>
-                    </div>
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        open("password", { current: "", password: "" })
-                      }
-                    >
-                      {t("changePassword")}
-                    </Button>
-                  </section>
-                  {project && canManage && (
-                    <section className="panel settings-panel">
-                      <h2>{t("projectSettings")}</h2>
-                      <p>{project.name}</p>
-                      <Button
-                        variant="outline"
-                        onClick={() =>
-                          open(
-                            "project",
-                            { ...project, archived: !!project.archived },
-                            false,
-                          )
-                        }
-                      >
-                        {t("edit")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => void toggleProjectArchive(project)}
-                      >
-                        <Archive size={16} />
-                        {t(project.archived ? "restore" : "archive")}
-                      </Button>
-                    </section>
-                  )}
-                </div>
+                <WorkspaceSettings
+                  label={t("settings")}
+                  dir={localeDirection(locale)}
+                  sections={[
+                    {
+                      id: "account",
+                      label: copy.account,
+                      content: (
+                        <>
+                          <section className="panel settings-panel profile-panel">
+                            <h2>{t("profile")}</h2>
+                            <div className="profile-identity">
+                              <Avatar
+                                person={user}
+                                className="profile-avatar"
+                              />
+                              <div>
+                                <strong>{user.name}</strong>
+                                <p dir="ltr">{user.email}</p>
+                              </div>
+                            </div>
+                            <div className="profile-controls">
+                              <input
+                                id="profile-photo"
+                                type="file"
+                                className="sr-only"
+                                aria-label={t("uploadPhoto")}
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={busy}
+                                onChange={(event) => {
+                                  const file = event.currentTarget.files?.[0];
+                                  event.currentTarget.value = "";
+                                  if (file) void changePhoto(file);
+                                }}
+                              />
+                              <label
+                                className="photo-upload"
+                                htmlFor="profile-photo"
+                              >
+                                <Camera size={16} /> {t("uploadPhoto")}
+                              </label>
+                              {user.photo_revision && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => void changePhoto()}
+                                >
+                                  {t("removePhoto")}
+                                </Button>
+                              )}
+                            </div>
+                            <p className="muted">{t("photoHint")}</p>
+                          </section>
+                          <section className="panel settings-panel">
+                            <h2>{copy.security}</h2>
+                            <Button
+                              variant="outline"
+                              onClick={() =>
+                                open("password", { current: "", password: "" })
+                              }
+                            >
+                              {t("changePassword")}
+                            </Button>
+                          </section>
+                        </>
+                      ),
+                    },
+                    {
+                      id: "appearance",
+                      label: copy.appearance,
+                      content: (
+                        <section className="panel settings-panel">
+                          <h2>{t("theme")}</h2>
+                          <div className="settings-row">
+                            <span>{t("language")}</span>
+                            {languageControl}
+                          </div>
+                          <div className="settings-row">
+                            <span>{t("theme")}</span>
+                            <div
+                              className="theme-options"
+                              role="group"
+                              aria-label={t("theme")}
+                            >
+                              <Button
+                                variant={!dark ? "secondary" : "ghost"}
+                                size="sm"
+                                aria-pressed={!dark}
+                                onClick={() => setDark(false)}
+                              >
+                                <Sun size={16} />
+                                {t("light")}
+                              </Button>
+                              <Button
+                                variant={dark ? "secondary" : "ghost"}
+                                size="sm"
+                                aria-pressed={dark}
+                                onClick={() => setDark(true)}
+                              >
+                                <Moon size={16} />
+                                {t("dark")}
+                              </Button>
+                            </div>
+                          </div>
+                        </section>
+                      ),
+                    },
+                    {
+                      id: "integrations",
+                      label: copy.connections,
+                      content: (
+                        <McpIntegrations
+                          locale={locale}
+                          admin={user.admin === 1}
+                        />
+                      ),
+                    },
+                    ...(canManage
+                      ? [
+                          {
+                            id: "project",
+                            label: t("projectSettings"),
+                            content: project ? (
+                              <section className="panel settings-panel">
+                                <h2>{t("projectSettings")}</h2>
+                                <p>{project.name}</p>
+                                <Button
+                                  variant="outline"
+                                  onClick={() =>
+                                    open(
+                                      "project",
+                                      {
+                                        ...project,
+                                        archived: !!project.archived,
+                                      },
+                                      false,
+                                    )
+                                  }
+                                >
+                                  {t("edit")}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  onClick={() =>
+                                    void toggleProjectArchive(project)
+                                  }
+                                >
+                                  <Archive size={16} />
+                                  {t(project.archived ? "restore" : "archive")}
+                                </Button>
+                              </section>
+                            ) : (
+                              <p>{t("projectHint")}</p>
+                            ),
+                          },
+                        ]
+                      : []),
+                    ...(user.admin === 1
+                      ? [
+                          {
+                            id: "updates",
+                            label: copy.updates,
+                            content: <Updates locale={locale} />,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               )}
             </>
           )}
@@ -3176,7 +3329,7 @@ function AppContent({
       >
         {(
           [
-            ["overview", LayoutDashboard],
+            ["myWork", List],
             ["tasks", CheckCheck],
             ["members", Users],
           ] as const
@@ -3260,105 +3413,149 @@ function AppContent({
           {editor && (
             <form onSubmit={saveEditor}>
               {errorBanner}
+              {editor.kind === "task" && editor.isNew && (
+                <div className="quick-task-options">
+                  {restoredDraft && (
+                    <div className="draft-status">
+                      <span role="status">{copy.draft}</span>
+                      <KitButton
+                        variant="Secondary"
+                        size="sm"
+                        onClick={() => {
+                          taskDrafts.current.delete(taskDraftKey.current);
+                          setRestoredDraft(false);
+                          setAllTaskFields(false);
+                          setEditor({
+                            ...editor,
+                            data: {
+                              ...blankTask,
+                              status: editor.data.status,
+                              parent_id: editor.data.parent_id,
+                            },
+                          });
+                        }}
+                      >
+                        {copy.discard}
+                      </KitButton>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="form-grid">
                 {!editor.data.accessOnly &&
-                  editorFields(editor).map((field) => {
-                    const value = editor.data[field.key],
-                      set = (v: unknown) =>
-                        setEditor({
-                          ...editor,
-                          data: { ...editor.data, [field.key]: v },
-                        });
-                    return (
-                      <div
-                        key={field.key}
-                        className={field.wide ? "field wide" : "field"}
-                      >
-                        <Label htmlFor={"field-" + field.key}>
-                          {t(field.key)}
-                        </Label>
-                        {field.options ? (
-                          <Picker
-                            value={String(
-                              value ||
-                                (field.key === "template"
-                                  ? "blank"
-                                  : field.key === "recurrence"
-                                    ? "none"
-                                    : ""),
-                            )}
-                            onChange={(v) => set(v)}
-                            options={field.options}
-                            label={t(field.key)}
-                            empty={field.nullable ? t("none") : undefined}
-                          />
-                        ) : field.type === "textarea" ? (
-                          <Textarea
-                            id={"field-" + field.key}
-                            rows={field.key === "body" ? 12 : 4}
-                            value={String(value || "")}
-                            maxLength={30000}
-                            onChange={(e) => set(e.target.value)}
-                          />
-                        ) : field.type === "checkbox" ? (
-                          <div className="checkbox-field">
-                            <input
-                              id={"field-" + field.key}
-                              type="checkbox"
-                              checked={!!value}
-                              onChange={(e) => set(e.target.checked)}
+                  editorFields(editor)
+                    .filter(
+                      (field) =>
+                        editor.kind !== "task" ||
+                        !editor.isNew ||
+                        allTaskFields ||
+                        ["title", "assignee_id", "description"].includes(
+                          field.key,
+                        ),
+                    )
+                    .map((field) => {
+                      const value = editor.data[field.key];
+                      const set = (v: unknown) => {
+                        const data = { ...editor.data, [field.key]: v };
+                        if (editor.kind === "task" && editor.isNew)
+                          taskDrafts.current.set(taskDraftKey.current, data);
+                        setEditor({ ...editor, data });
+                      };
+                      return (
+                        <div
+                          key={field.key}
+                          className={field.wide ? "field wide" : "field"}
+                        >
+                          <Label htmlFor={"field-" + field.key}>
+                            {t(field.key)}
+                          </Label>
+                          {field.options ? (
+                            <Picker
+                              value={String(
+                                value ||
+                                  (field.key === "template"
+                                    ? "blank"
+                                    : field.key === "recurrence"
+                                      ? "none"
+                                      : ""),
+                              )}
+                              onChange={(v) => set(v)}
+                              options={field.options}
+                              label={t(field.key)}
+                              empty={field.nullable ? t("none") : undefined}
                             />
-                            <span>{t(field.key)}</span>
-                          </div>
-                        ) : (
-                          <Input
-                            id={"field-" + field.key}
-                            type={field.type || "text"}
-                            value={
-                              field.key === "labels" && Array.isArray(value)
-                                ? value.join(", ")
-                                : String(value ?? "")
-                            }
-                            required={field.required}
-                            min={field.type === "number" ? 0 : undefined}
-                            max={
-                              field.type === "number"
-                                ? field.key === "capacity"
-                                  ? 100000
-                                  : 1000
-                                : undefined
-                            }
-                            minLength={
-                              field.type === "password" && field.required
-                                ? 12
-                                : undefined
-                            }
-                            maxLength={
-                              field.key === "identifier"
-                                ? 10
-                                : field.type === "password"
-                                  ? 128
-                                  : 200
-                            }
-                            dir={
-                              ["email", "identifier", "password"].includes(
-                                field.key,
-                              )
-                                ? "ltr"
-                                : undefined
-                            }
-                            onChange={(e) =>
-                              set(
+                          ) : field.type === "textarea" ? (
+                            <Textarea
+                              id={"field-" + field.key}
+                              aria-describedby={
+                                editor.kind === "task"
+                                  ? "task-description-hint"
+                                  : undefined
+                              }
+                              rows={field.key === "body" ? 12 : 4}
+                              value={String(value || "")}
+                              maxLength={30000}
+                              onChange={(e) => set(e.target.value)}
+                            />
+                          ) : field.type === "checkbox" ? (
+                            <div className="checkbox-field">
+                              <input
+                                id={"field-" + field.key}
+                                type="checkbox"
+                                checked={!!value}
+                                onChange={(e) => set(e.target.checked)}
+                              />
+                              <span>{t(field.key)}</span>
+                            </div>
+                          ) : (
+                            <Input
+                              id={"field-" + field.key}
+                              type={field.type || "text"}
+                              value={
+                                field.key === "labels" && Array.isArray(value)
+                                  ? value.join(", ")
+                                  : String(value ?? "")
+                              }
+                              required={field.required}
+                              min={field.type === "number" ? 0 : undefined}
+                              max={
+                                field.type === "number"
+                                  ? field.key === "capacity"
+                                    ? 100000
+                                    : 1000
+                                  : undefined
+                              }
+                              minLength={
+                                field.type === "password" && field.required
+                                  ? 12
+                                  : undefined
+                              }
+                              maxLength={
                                 field.key === "identifier"
-                                  ? e.target.value.toUpperCase()
-                                  : e.target.value,
-                              )
-                            }
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
+                                  ? 10
+                                  : field.type === "password"
+                                    ? 128
+                                    : 200
+                              }
+                              dir={
+                                ["email", "identifier", "password"].includes(
+                                  field.key,
+                                )
+                                  ? "ltr"
+                                  : undefined
+                              }
+                              onChange={(e) =>
+                                set(
+                                  field.key === "identifier"
+                                    ? e.target.value.toUpperCase()
+                                    : e.target.value,
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
               </div>
               {editor.kind === "project" && (
                 <fieldset className="project-access-editor">
@@ -3423,16 +3620,38 @@ function AppContent({
                 </fieldset>
               )}
               {editor.kind === "task" && (
-                <p className="workflow-note template-hint">
-                  {t("recurrenceHint")}
-                </p>
+                <>
+                  <p className="workflow-note" id="task-description-hint">
+                    {copy.descriptionHint}
+                  </p>
+                  {editor.isNew && (
+                    <KitButton
+                      variant="Secondary"
+                      size="sm"
+                      aria-expanded={allTaskFields}
+                      onClick={() => setAllTaskFields((value) => !value)}
+                    >
+                      {copy.more}
+                    </KitButton>
+                  )}
+                  {editor.data.recurrence &&
+                    editor.data.recurrence !== "none" && (
+                      <p className="workflow-note">{t("recurrenceHint")}</p>
+                    )}
+                </>
               )}
               {editor.kind === "project" && editor.isNew && (
                 <p className="workflow-note template-hint">
                   {t("templateHint")}
                 </p>
               )}
-              <div className="dialog-actions">
+              <div
+                className={
+                  editor.kind === "task"
+                    ? "dialog-actions task-editor-actions"
+                    : "dialog-actions"
+                }
+              >
                 <Button
                   type="button"
                   variant="outline"
@@ -3536,11 +3755,59 @@ function AppContent({
                   </Button>
                 )}
               </div>
+              <div className="detail-summary">
+                <div>
+                  <span>{t("status")}</span>
+                  {writable ? (
+                    <Picker
+                      label={t("status")}
+                      value={detail.status}
+                      options={optionList(statuses)}
+                      onChange={(status) =>
+                        void updateTaskDetail(detail, { status })
+                      }
+                    />
+                  ) : (
+                    statusBadge(detail.status)
+                  )}
+                </div>
+                <div>
+                  <span>{t("assignee_id")}</span>
+                  <strong>{taskAssignees(detail) || t("unassigned")}</strong>
+                </div>
+                <div>
+                  <span>{t("priority")}</span>
+                  {writable ? (
+                    <Picker
+                      label={t("priority")}
+                      value={detail.priority}
+                      options={optionList(priorities)}
+                      onChange={(priority) =>
+                        void updateTaskDetail(detail, { priority })
+                      }
+                    />
+                  ) : (
+                    <strong>{t(detail.priority)}</strong>
+                  )}
+                </div>
+                <div>
+                  <span>{t("due_date")}</span>
+                  <strong>{formatDate(detail.due_date)}</strong>
+                </div>
+              </div>
               <div className="detail-content">
                 <div className="detail-main">
-                  <div className="document-body">
-                    {detail.description || "–"}
-                  </div>
+                  <TaskDescription
+                    key={detail.id}
+                    description={detail.description}
+                    editable={writable}
+                    busy={busy}
+                    addLabel={copy.addCheck}
+                    itemLabel={copy.checkItem}
+                    onSave={(description) =>
+                      updateTaskDetail(detail, { description })
+                    }
+                  />
                   {detail.labels.length > 0 && (
                     <div className="labels">
                       {detail.labels.map((l) => (
@@ -3550,7 +3817,9 @@ function AppContent({
                       ))}
                     </div>
                   )}
-                  <h3>{t("subtasks")}</h3>
+                  {tasks.some((x) => x.parent_id === detail.id) && (
+                    <h3>{t("subtasks")}</h3>
+                  )}
                   {tasks
                     .filter((x) => x.parent_id === detail.id)
                     .map((x) => (
@@ -3564,16 +3833,19 @@ function AppContent({
                         {statusBadge(x.status)}
                       </button>
                     ))}
-                  <TaskExtras
-                    key={detail.id}
-                    revision={liveRevision}
-                    task={detail}
-                    tasks={tasks}
-                    writable={writable}
-                    locale={locale}
-                    onError={showError}
-                    onOpen={setDetail}
-                  />
+                  <details className="task-extra-options">
+                    <summary>{copy.extras}</summary>
+                    <TaskExtras
+                      key={detail.id}
+                      revision={liveRevision}
+                      task={detail}
+                      tasks={tasks}
+                      writable={writable}
+                      locale={locale}
+                      onError={showError}
+                      onOpen={setDetail}
+                    />
+                  </details>
                   <h3>
                     <MessageSquare size={17} />
                     {t("comments")}
@@ -3620,8 +3892,6 @@ function AppContent({
                   <h3>{t("taskProperties")}</h3>
                   <dl className="detail-properties">
                     {[
-                      ["priority", t(detail.priority)],
-                      ["assignee_id", taskAssignees(detail) || t("unassigned")],
                       ["createdOn", formatDate(detail.created_at)],
                       [
                         "sprint_id",
@@ -3633,7 +3903,6 @@ function AppContent({
                         modules.find((x) => x.id === detail.module_id)?.name ||
                           "–",
                       ],
-                      ["due_date", formatDate(detail.due_date)],
                       ["estimate", String(detail.estimate)],
                       [
                         "parent_id",
@@ -3796,6 +4065,10 @@ function AppContent({
     if (e.kind === "password") {
       add("current", { type: "password", required: true, wide: true });
       add("password", { type: "password", required: true, wide: true });
+    }
+    if (e.kind === "task" && e.isNew) {
+      const assignee = fields.findIndex((field) => field.key === "assignee_id");
+      fields.splice(1, 0, ...fields.splice(assignee, 1));
     }
     return fields;
   }

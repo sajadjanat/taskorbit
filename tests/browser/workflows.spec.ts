@@ -11,6 +11,7 @@ async function workspace(
   page: Page,
   request: APIRequestContext,
   suffix: string,
+  navigate = true,
 ) {
   const required = (await (await request.get("/api/setup")).json()).required;
   const response = await request.post(required ? "/api/setup" : "/api/login", {
@@ -34,6 +35,7 @@ async function workspace(
     })
   ).json();
   await page.context().addCookies((await request.storageState()).cookies);
+  if (!navigate) return { ws, project };
   await page.goto("/");
   if ((page.viewportSize()?.width || 1280) < 760)
     await page.locator(".mobile-toggle").click();
@@ -86,6 +88,180 @@ async function saveCreated(page: Page, resource: string) {
   expect(response.status()).toBe(201);
   await expect(page.getByRole("dialog")).not.toBeVisible();
 }
+
+test("My work opens assigned tasks across projects and keeps pinned views", async ({
+  page,
+  request,
+}, info) => {
+  const { ws, project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-my-work`,
+    false,
+  );
+  const user = await (await request.get("/api/me")).json();
+  const second = await (
+    await request.post(`/api/workspaces/${ws.id}/projects`, {
+      data: { name: "Second project", identifier: "TWO" },
+    })
+  ).json();
+  for (const [id, title, status] of [
+    [project.id, "Review the release", "doing"],
+    [second.id, "Arrange the demo", "todo"],
+  ]) {
+    expect(
+      (
+        await request.post(`/api/projects/${id}/tasks`, {
+          data: { title, status, assignee_id: user.id },
+        })
+      ).ok(),
+    ).toBeTruthy();
+  }
+  let releaseTasks!: () => void;
+  const holdTasks = new Promise<void>((resolve) => {
+    releaseTasks = resolve;
+  });
+  let releaseViews!: () => void;
+  const holdViews = new Promise<void>((resolve) => {
+    releaseViews = resolve;
+  });
+  const workRoute = async (route: import("@playwright/test").Route) => {
+    await holdTasks;
+    await route.continue();
+  };
+  const viewsRoute = async (route: import("@playwright/test").Route) => {
+    await holdViews;
+    await route.continue();
+  };
+  await page.route("**/api/me/work", workRoute);
+  await page.route("**/api/me/work-views", viewsRoute);
+  await page.goto("/?view=my-work");
+  const work = page.locator(".my-work");
+  const toolbar = work.locator(".my-work-filters");
+  await expect(toolbar).toBeVisible();
+  const initialToolbar = await toolbar.boundingBox();
+  if ((page.viewportSize()?.width ?? 1280) < 760) {
+    releaseTasks();
+    await expect(
+      work.getByRole("button", { name: /Review the release/ }),
+    ).toBeVisible();
+    releaseViews();
+  } else {
+    releaseViews();
+    await expect(
+      work.getByRole("button", { name: "Save view", exact: true }),
+    ).toBeEnabled();
+    releaseTasks();
+  }
+  await page.unroute("**/api/me/work", workRoute);
+  await page.unroute("**/api/me/work-views", viewsRoute);
+  await expect(
+    work.getByRole("button", { name: /Review the release/ }),
+  ).toBeVisible();
+  await expect(
+    work.getByRole("button", { name: /Arrange the demo/ }),
+  ).toBeVisible();
+  expect(await toolbar.boundingBox()).toEqual(initialToolbar);
+  await work.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "In progress", exact: true }).click();
+  await expect(
+    work.getByRole("button", { name: /Arrange the demo/ }),
+  ).toHaveCount(0);
+  await work.getByRole("button", { name: "Save view", exact: true }).click();
+  await work.getByLabel("View name", { exact: true }).fill("In flight");
+  await work.getByRole("button", { name: "Save", exact: true }).click();
+  await work.getByRole("button", { name: "Pin view", exact: true }).click();
+  await expect(
+    work.locator(".my-work-pins").getByText("In flight", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await work
+    .locator(".my-work-pins")
+    .getByText("In flight", { exact: true })
+    .click();
+  await expect(
+    work.getByRole("button", { name: /Arrange the demo/ }),
+  ).toHaveCount(0);
+  await work.getByRole("button", { name: /Review the release/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: /Review the release/ }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    work.getByRole("combobox", { name: "Status", exact: true }),
+  ).toHaveText("In progress");
+  expect(
+    await work.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("quick task drafts, persistent checklist, and settings sections", async ({
+  page,
+  request,
+}, info) => {
+  const { project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-quick-task`,
+  );
+  await nav(page, /Work items/);
+  const create = page
+    .getByRole("button", { name: "New work item", exact: true })
+    .first();
+  await create.click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByText("Estimate (points)", { exact: true }),
+  ).toHaveCount(0);
+  await dialog.getByLabel("Title", { exact: true }).fill("Release preparation");
+  await dialog
+    .getByLabel("Description", { exact: true })
+    .fill("## Release notes\n\n- [ ] Verify backup");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await create.click();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
+    "Release preparation",
+  );
+  await dialog
+    .getByRole("button", { name: "More options", exact: true })
+    .click();
+  await expect(
+    dialog.getByText("Estimate (points)", { exact: true }),
+  ).toBeVisible();
+  await saveCreated(page, `/projects/${project.id}/tasks`);
+  await page
+    .getByRole("button", { name: /FLOW-1 Release preparation/ })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "Release notes" }),
+  ).toBeVisible();
+  await dialog.getByRole("checkbox", { name: "Verify backup" }).check();
+  await expect(
+    dialog.getByRole("checkbox", { name: "Verify backup" }),
+  ).toBeChecked();
+  await expect
+    .poll(async () => {
+      const tasks = await (
+        await request.get(`/api/projects/${project.id}/tasks`)
+      ).json();
+      return tasks[0].description;
+    })
+    .toContain("- [x] Verify backup");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await nav(page, /^Settings$/);
+  const tabs = page.getByRole("tablist", { name: "Settings" });
+  await expect(
+    tabs.getByRole("tab", { name: "Account", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await tabs.getByRole("tab", { name: "Appearance", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Change password", exact: true }),
+  ).not.toBeVisible();
+  await expect(
+    tabs.getByRole("tab", { name: "Appearance", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+});
 
 test("project access, task creator and joining, and profile photo controls", async ({
   page,
@@ -380,7 +556,7 @@ test("team account creation, Persian filter direction and glass themes", async (
     .getByRole("button", { name: "Language", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "فارسی", exact: true }).click();
-  await nav(page, /کارها/);
+  await nav(page, /^کارها(?:\s|$)(?!من)/);
   if ((page.viewportSize()?.width || 1280) <= 760)
     await page.getByRole("button", { name: "فیلترها", exact: true }).click();
   const status = page.locator(".filter-bar").getByRole("combobox").first();
@@ -398,6 +574,7 @@ test("team account creation, Persian filter direction and glass themes", async (
   });
   await page.keyboard.press("Escape");
   await nav(page, /تنظیمات/);
+  await page.getByRole("tab", { name: "ظاهر و زبان", exact: true }).click();
   const themes = page.getByRole("group", { name: "ظاهر", exact: true });
   await themes.getByRole("button", { name: "تیره", exact: true }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -420,6 +597,7 @@ test("team account creation, Persian filter direction and glass themes", async (
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await nav(page, /تنظیمات/);
+  await page.getByRole("tab", { name: "ظاهر و زبان", exact: true }).click();
   await themes.getByRole("button", { name: "روشن", exact: true }).click();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await expect(page.locator(".topbar")).toHaveCSS("backdrop-filter", /blur/);
@@ -451,6 +629,9 @@ test("global keyboard search opens a task; recurring completion and bulk editing
   const dialog = page.getByRole("dialog");
   const taskTitle = `Weekly review ${info.project.name}`;
   await dialog.getByLabel("Title", { exact: true }).fill(taskTitle);
+  await dialog
+    .getByRole("button", { name: "More options", exact: true })
+    .click();
   await dialog.getByLabel("Due date", { exact: true }).fill("2026-10-15");
   await dialog.getByLabel("Repeat", { exact: true }).click();
   await page.getByRole("option", { name: "Every week", exact: true }).click();

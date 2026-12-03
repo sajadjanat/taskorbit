@@ -164,6 +164,91 @@ test("creates users and hashed sessions; duplicate email rejected", async () => 
     "test-password-123",
   );
 });
+test("My work scopes assignments and saved views to the signed-in user", async () => {
+  const first = await good("/workspaces", "POST", {
+    name: "Personal work one",
+  });
+  const second = await good("/workspaces", "POST", {
+    name: "Personal work two",
+  });
+  const accessible = [];
+  for (const ws of [first, second]) {
+    await good(`/workspaces/${ws.id}/members/${member.id}`, "PUT", {
+      role: "member",
+    });
+    const p = await good(`/workspaces/${ws.id}/projects`, "POST", {
+      name: "Assigned work",
+      identifier: "WORK",
+    });
+    accessible.push(p);
+  }
+  const primary = await good(`/projects/${accessible[0].id}/tasks`, "POST", {
+    title: "Assigned",
+    assignee_id: member.id,
+  });
+  const joined = await good(`/projects/${accessible[1].id}/tasks`, "POST", {
+    title: "Joined",
+  });
+  await good(`/tasks/${joined.id}/join`, "POST", undefined, "member");
+  await good(`/projects/${accessible[0].id}/tasks`, "POST", {
+    title: "Someone else's task",
+    assignee_id: owner.id,
+  });
+  const privateProject = await good(
+    `/workspaces/${first.id}/projects`,
+    "POST",
+    { name: "Private", identifier: "PRIVATE", restricted: true },
+  );
+  const hidden = await good(`/projects/${privateProject.id}/tasks`, "POST", {
+    title: "Private task",
+  });
+  db.prepare("INSERT INTO task_participants(task_id,user_id) VALUES(?,?)").run(
+    hidden.id,
+    member.id,
+  );
+  const own = await good("/me/work", "GET", undefined, "member");
+  assert.deepEqual(
+    new Set(own.map((item) => item.id)),
+    new Set([primary.id, joined.id]),
+  );
+  assert.equal(
+    (await request("/me/work", "GET", undefined, "anonymous")).r.status,
+    401,
+  );
+  const filters = {
+    query: "",
+    status: "doing",
+    project: "",
+    sort: "priority",
+    group: "project",
+  };
+  const saved = await good(
+    "/me/work-views",
+    "POST",
+    { name: "Urgent", filters },
+    "member",
+  );
+  assert.deepEqual(await good("/me/work-views", "GET", undefined, "other"), []);
+  assert.equal(
+    (
+      await request(
+        `/me/work-views/${saved.id}`,
+        "PATCH",
+        { pinned: true },
+        "other",
+      )
+    ).r.status,
+    404,
+  );
+  await good(`/me/work-views/${saved.id}`, "PATCH", { pinned: true }, "member");
+  const [view] = await good("/me/work-views", "GET", undefined, "member");
+  assert.deepEqual(view, {
+    id: saved.id,
+    name: "Urgent",
+    pinned: true,
+    filters,
+  });
+});
 test("workspace memberships control reads and writes; no cross-workspace leaks", async () => {
   await good(`/workspaces/${workspace.id}/members/${member.id}`, "PUT", {
     role: "member",

@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { verifyPassword } from "./passwords.mjs";
 import { mountPlaneArchive } from "./plane-archive.mjs";
+import { mountMyWork } from "./my-work.mjs";
 import { openDatabase, transaction } from "./db.mjs";
 import { createRealtime } from "./realtime.mjs";
 import {
@@ -533,6 +534,7 @@ export function createApp({
     fail,
   });
   app.get("/api/me", (req, res) => res.json(publicUser(req.user)));
+  mountMyWork(app, { db, sessionOnly, fail });
   const photoMime = ["image/jpeg", "image/png", "image/webp"];
   app.put(
     "/api/me/photo",

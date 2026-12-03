@@ -1,4 +1,14 @@
-# TaskOrbit 0.3.2 — board and project controls
+# TaskOrbit 0.3.3 — My work and personal views
+
+- My work brings assignments and collaborations across accessible projects into one list. Search and filter by project or status, sort by due date, recent activity or priority, and optionally group by project.
+- Save and pin personal views. They follow your account across devices. Open a task and return to the same filtered list.
+- On mobile, My work is available in the bottom navigation. Advanced filters fold away and pinned views stay in one scrollable row.
+- Start tasks with a shorter form that keeps the current draft when closed. Task details show the main properties first and support Markdown and interactive checklists.
+- Settings are grouped into Account, Appearance and language, Integrations, Project and Updates. Management sections follow account permissions.
+- This release adds a SQLite table for personal views and indexes for assignments. The updater backs up the persistent database before replacing the container.
+- Browser verification covers Chromium desktop and responsive layouts. Native build and updater signatures are gated by release CI. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.3.2
 
 - The board shows wider columns and cards with more room between them. Desktop users can move through columns, and the mobile board presents one full-width status column. Bulk edit is a square icon beside Timeline.
 - Work item details show the creator below the title and group properties in a separate panel. Raster attachments preview inline. Other files retain download access, and preview access follows the work item's permissions.

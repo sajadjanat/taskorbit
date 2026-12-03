@@ -24,6 +24,10 @@ export function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS task_participants(task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(task_id,user_id));
     CREATE TABLE IF NOT EXISTS profile_photos(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL,content BLOB NOT NULL,revision TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS task_project ON tasks(project_id,status);
+    CREATE TABLE IF NOT EXISTS personal_views(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,filters TEXT NOT NULL,pinned INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS personal_view_user ON personal_views(user_id);
+    CREATE INDEX IF NOT EXISTS task_assignee ON tasks(assignee_id);
+    CREATE INDEX IF NOT EXISTS task_participant_user ON task_participants(user_id,task_id);
     CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
     CREATE UNIQUE INDEX IF NOT EXISTS one_active_sprint ON sprints(project_id) WHERE status='active';
     CREATE INDEX IF NOT EXISTS api_token_user ON api_tokens(user_id);

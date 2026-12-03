@@ -99,6 +99,7 @@ test("two independent clients receive changes immediately without reloading or l
       },
       data: Buffer.from("Live file"),
     });
+    await receiver.getByText("Attachments and dependencies", { exact: true }).click();
     await expect(
       receiver.getByRole("link", { name: /live-note.txt/ }),
     ).toBeVisible({ timeout: 4000 });

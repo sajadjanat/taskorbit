@@ -1,0 +1,212 @@
+@import "@telefonchy/css" layer(telefonchy);
+
+.my-work {
+  display: grid;
+  gap: var(--tc-primitive-space-4);
+  max-inline-size: 64rem;
+  min-inline-size: 0;
+  font-family: var(--tc-font-family-base);
+}
+.my-work-views,
+.my-work-filters,
+.my-work-advanced-fields {
+  display: grid;
+  gap: var(--tc-primitive-space-3);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+}
+.my-work-actions,
+.my-work-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tc-primitive-space-2);
+}
+.my-work-pins button {
+  flex: 0 0 auto;
+  max-inline-size: min(100%, 12rem);
+}
+.my-work-pins {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 2px;
+}
+.my-work-pins bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.my-work-advanced {
+  grid-column: 1 / -1;
+}
+.my-work-advanced summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.my-work-advanced-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  margin-block-start: var(--tc-primitive-space-3);
+}
+.my-work-results {
+  min-block-size: 16rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--tc-primitive-space-3);
+}
+.my-work-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.my-work-results h2 {
+  margin-block: 0.75rem 0.25rem;
+  font-weight: 650;
+}
+.work-row.my-work-row {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--tc-primitive-space-2) var(--tc-primitive-space-3);
+  min-block-size: 3.75rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.my-work-row-name,
+.my-work-meta {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.2rem;
+}
+.my-work-row-name bdi,
+.my-work-project,
+.my-work-meta {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+}
+.my-work-meta .row-dot {
+  display: inline-block;
+  margin-inline-end: 0.3rem;
+}
+.my-work-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 760px) {
+  .my-work-views {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .work-row.my-work-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .my-work-row-name {
+    grid-column: 1 / -1;
+  }
+  .my-work-meta {
+    text-align: end;
+  }
+}
+
+.workspace-settings {
+  max-inline-size: 58rem;
+  min-inline-size: 0;
+  width: 100%;
+}
+
+.settings-stack {
+  display: grid;
+  gap: var(--tc-primitive-space-4, 1rem);
+  margin-block-start: var(--tc-primitive-space-4, 1rem);
+}
+
+.settings-stack > .settings-panel {
+  margin: 0;
+}
+
+.draft-status,
+.checklist-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--tc-primitive-space-3, 0.75rem);
+}
+
+.task-editor-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding-block: var(--tc-primitive-space-3, 0.75rem);
+  background: var(--card);
+  border-block-start: 1px solid var(--border);
+}
+
+.detail-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--tc-primitive-space-3, 0.75rem);
+  border-block: 1px solid var(--border);
+  padding-block: var(--tc-primitive-space-3, 0.75rem);
+}
+
+.detail-summary > div {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-summary > div > span:first-child,
+.card-checklist {
+  color: var(--muted-foreground);
+}
+
+.card-checklist {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-description {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+
+.task-description p {
+  white-space: pre-wrap;
+}
+.task-description ul {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+}
+.task-description ol {
+  list-style: decimal;
+  padding-inline-start: 1.25rem;
+}
+.task-description pre {
+  max-inline-size: 100%;
+  overflow: auto;
+  direction: ltr;
+}
+.task-description table {
+  display: block;
+  max-inline-size: 100%;
+  overflow: auto;
+}
+.task-description a {
+  text-decoration: underline;
+}
+.task-extra-options summary {
+  cursor: pointer;
+  margin-block: 0.75rem;
+}
+
+@media (max-width: 760px) {
+  .detail-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workspace-settings .tc-tabs {
+    overflow-x: auto;
+  }
+}

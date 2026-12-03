@@ -1,6 +1,6 @@
 [package]
 name = "taskorbit"
-version = "0.3.2"
+version = "0.3.3"
 description = "TaskOrbit self-hosted team workspace client"
 authors = ["TaskOrbit contributors"]
 license = "MIT"
