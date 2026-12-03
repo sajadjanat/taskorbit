@@ -417,21 +417,28 @@ test.describe("inbox timestamp formats", () => {
       ["Missing timestamp", null, "–"],
       ["Invalid calendar date", "2026-02-31T12:00:00Z", "–"],
     ] as const;
-    await page.route("**/api/notifications", (route) =>
-      route.fulfill({
-        json: {
-          unread: examples.length,
-          items: examples.map(([title, created_at], index) => ({
-            id: String(index),
-            title,
-            created_at,
-            reference: "FLOW-1",
-            kind: "assigned",
-            read: 0,
-            actor: null,
-          })),
-        },
-      }),
+    // Install the fixture before the app and its service worker start.
+    await page.addInitScript(
+      (items) => {
+        const fetch = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          if (input === "/api/notifications" && init?.method === "GET") {
+            return Promise.resolve(
+              Response.json({ items, unread: items.length }),
+            );
+          }
+          return fetch(input, init);
+        };
+      },
+      examples.map(([title, created_at], index) => ({
+        id: String(index),
+        title,
+        created_at,
+        reference: "FLOW-1",
+        kind: "assigned",
+        read: 0,
+        actor: null,
+      })),
     );
     const errors: Error[] = [];
     page.on("pageerror", (error) => errors.push(error));
