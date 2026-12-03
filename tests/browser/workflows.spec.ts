@@ -170,9 +170,10 @@ test("board controls follow reading direction and project row actions persist", 
     data: { title: "Check board detail", status: "backlog" },
   });
   const narrow = (page.viewportSize()?.width || 1280) < 760;
+  const drawer = page.locator(".mobile-toggle");
   const openSidebar = async () => {
-    if (narrow && !(await page.locator(".sidebar-close").isVisible()))
-      await page.locator(".mobile-toggle").click();
+    if (narrow && (await drawer.getAttribute("aria-expanded")) !== "true")
+      await drawer.click();
   };
   await openSidebar();
   const row = page.getByRole("button", { name: other.name, exact: true });
@@ -258,6 +259,8 @@ test("instance update status survives a release check failure and handles reconn
   page,
   request,
 }, info) => {
+  // Keep the update fixture's HTTP routes visible to Playwright in WebKit.
+  await page.route("**/sw.js", (route) => route.abort());
   await workspace(page, request, `${info.project.name}-update-recovery`);
   let releaseAvailable = false;
   let status: { state: string; phase?: string } = {
