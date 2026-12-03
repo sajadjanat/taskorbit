@@ -6,7 +6,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  Search,
   Bell,
   CheckCheck,
   ListChecks,
@@ -23,7 +22,7 @@ import type { Locale } from "@/lib/i18n";
 import { formatDisplayDate } from "@/lib/display-date";
 import { workflowText } from "@/lib/workflow-i18n";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import type { SearchResult } from "./global-search";
 import { Label } from "./ui/label";
 import {
   Dialog,
@@ -33,17 +32,6 @@ import {
   DialogDescription,
 } from "./ui/dialog";
 
-export type SearchResult = {
-  id: string;
-  title: string;
-  reference: string;
-  project_name?: string;
-  workspace_name?: string;
-  kind: "task" | "project" | "sprint" | "page";
-  workspace_id: string;
-  project_id: string;
-  status?: string;
-};
 type Navigate = (result: SearchResult) => void;
 const statuses = ["backlog", "todo", "doing", "review", "done", "cancelled"];
 const priorities = ["urgent", "high", "medium", "low", "none"];
@@ -55,145 +43,6 @@ const errorText = (e: unknown, t: (key: string) => string) =>
   );
 const dateText = (value: unknown, locale: Locale) =>
   formatDisplayDate(value, locale) ?? "–";
-
-export function GlobalSearch({
-  open,
-  setOpen,
-  locale,
-  onSelect,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  locale: Locale;
-  onSelect: Navigate;
-}) {
-  const t = workflowText(locale);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setResults([]);
-    setIndex(0);
-    setError("");
-    setLoading(open && query.trim().length >= 2);
-    if (!open || query.trim().length < 2) return;
-    const timer = setTimeout(
-      () =>
-        api<SearchResult[]>(`/search?q=${encodeURIComponent(query.trim())}`)
-          .then((data) => {
-            if (active) setResults(data);
-          })
-          .catch((e) => {
-            if (active) setError(errorText(e, t));
-          })
-          .finally(() => {
-            if (active) setLoading(false);
-          }),
-      250,
-    );
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query, open, locale]);
-  const choose = (result: SearchResult) => {
-    setOpen(false);
-    onSelect(result);
-  };
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="command-dialog">
-        <DialogHeader>
-          <DialogTitle>{t("globalSearch")}</DialogTitle>
-          <DialogDescription>{t("searchHint")}</DialogDescription>
-        </DialogHeader>
-        <div className="command-input">
-          <Search size={20} />
-          <Input
-            aria-label={t("globalSearch")}
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={results.length > 0}
-            aria-controls="search-results"
-            aria-activedescendant={
-              results.length ? `search-result-${index}` : undefined
-            }
-            placeholder={t("globalSearch")}
-            value={query}
-            maxLength={100}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                results.length &&
-                ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)
-              ) {
-                e.preventDefault();
-                if (e.key === "Enter") choose(results[index]);
-                else
-                  setIndex(
-                    (old) =>
-                      (old +
-                        (e.key === "ArrowDown" ? 1 : -1) +
-                        results.length) %
-                      results.length,
-                  );
-              }
-            }}
-          />
-        </div>
-        <div className="command-results" aria-live="polite">
-          <div
-            id="search-results"
-            role="listbox"
-            aria-label={t("globalSearch")}
-          >
-            {error && (
-              <p className="workflow-error" role="alert">
-                {error}
-              </p>
-            )}
-            {results.map((r, i) => (
-              <button
-                id={`search-result-${i}`}
-                role="option"
-                aria-selected={i === index}
-                key={r.kind + r.id}
-                className={`command-result ${i === index ? "is-highlighted" : ""}`}
-                onClick={() => choose(r)}
-              >
-                <span className="result-kind">{t(r.kind)}</span>
-                <span>
-                  <small dir="auto">
-                    {[r.workspace_name, r.project_name, r.reference]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                  <strong>{r.title}</strong>
-                </span>
-                <ArrowUpRight size={16} />
-              </button>
-            ))}
-          </div>
-          {loading ? (
-            <p className="workflow-empty">
-              <LoaderCircle className="entry-spinner" size={22} />
-              {t("loading")}
-            </p>
-          ) : (
-            !results.length && (
-              <p className="workflow-empty">
-                {t(query.trim().length < 2 ? "searchMinimum" : "noResults")}
-              </p>
-            )
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 type Notification = {
   id: string;

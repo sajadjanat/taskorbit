@@ -1,10 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../lib/api";
-import type { Locale } from "../lib/i18n";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { Label } from "./ui/label";
-import { Copy, KeyRound, Plug, Trash2 } from "lucide-react";
+import { localeDirection, messages, type Locale } from "../lib/i18n";
+import {
+  AccordionItem,
+  Button,
+  Checkbox,
+  CodeBlock,
+  ContentSkeleton,
+  Input,
+} from "@telefonchy/react";
+import { Card, Select } from "@telefonchy/react/primitives";
+import { CodeXml, Copy, KeyRound, Plug, Trash2 } from "lucide-react";
 import { version } from "../../package.json";
 
 const copy = {
@@ -12,7 +18,7 @@ const copy = {
     title: "AI integrations · MCP",
     intro:
       "Connect your agent to this TaskOrbit server. Its access follows your workspace role and the permissions you choose.",
-    step1: "1. Create a personal token",
+    step1: "Create a personal token",
     name: "Token name",
     days: "Expires after (days)",
     write: "Allow editing work data",
@@ -21,13 +27,14 @@ const copy = {
       "Start with read-only access. Administration grants access across the instance; enable it only for a trusted agent.",
     create: "Create token",
     once: "Copy this token now. It is shown only once; TaskOrbit stores only its hash.",
+    token: "MCP token",
     hide: "I have saved my token",
-    step2: "2. Configure your agent",
+    step2: "Configure your agent",
     client: "Agent / connection method",
     hint: "Replace YOUR_TOKEN with your saved token in the agent’s private configuration. Never commit it to a repository. For environment-based examples, define TASKORBIT_TOKEN in the environment that launches your agent, then fully restart it.",
     stdio:
       "The local bridge needs Node.js 22.18+. Save its JSON in your agent’s MCP configuration. On Windows, select the Windows example.",
-    step3: "3. Connect and verify",
+    step3: "Test the connection and troubleshoot",
     verify:
       "Restart your agent and ask: “Use TaskOrbit to list my workspaces.” Choose a workspace and project before editing. Revoke this token below to disconnect the agent.",
     trouble:
@@ -49,7 +56,7 @@ const copy = {
     title: "اتصال ایجنت‌ها · MCP",
     intro:
       "ایجنت دلخواه را به این سرور TaskOrbit وصل کنید. دسترسی آن به نقش شما در فضای کاری و مجوزهای توکن محدود می‌شود.",
-    step1: "۱. ساخت توکن شخصی",
+    step1: "ساخت توکن شخصی",
     name: "نام توکن",
     days: "انقضا پس از (روز)",
     write: "اجازهٔ ویرایش اطلاعات کاری",
@@ -58,13 +65,14 @@ const copy = {
       "برای شروع فقط دسترسی خواندن بدهید. مدیریت کل به اطلاعات سراسر سرور دسترسی می‌دهد؛ فقط برای ایجنت مورد اعتماد فعال کنید.",
     create: "ساخت توکن",
     once: "توکن را همین حالا کپی کنید؛ فقط یک بار نمایش داده می‌شود و در TaskOrbit فقط هش آن ذخیره می‌شود.",
+    token: "توکن MCP",
     hide: "توکن را ذخیره کردم",
-    step2: "۲. تنظیم ایجنت",
+    step2: "تنظیم ایجنت",
     client: "ایجنت / روش اتصال",
     hint: "YOUR_TOKEN را در تنظیمات خصوصی ایجنت با توکن خود جایگزین کنید. آن را در گیت ثبت نکنید. در مثال‌های متغیر محیطی، TASKORBIT_TOKEN را در محیط اجرای ایجنت تعریف کنید و ایجنت را کامل ببندید و دوباره باز کنید.",
     stdio:
       "پل محلی به Node.js 22.18 یا بالاتر نیاز دارد. JSON را در تنظیمات MCP ایجنت بگذارید. در ویندوز مثال Windows را انتخاب کنید.",
-    step3: "۳. اتصال و بررسی",
+    step3: "آزمایش اتصال و رفع خطا",
     verify:
       "ایجنت را دوباره اجرا کنید و بگویید: «با TaskOrbit فضاهای کاری من را فهرست کن». پیش از ویرایش، فضای کاری و پروژه را انتخاب کنید. با لغو توکن، اتصال ایجنت قطع می‌شود.",
     trouble:
@@ -86,7 +94,7 @@ const copy = {
     title: "تكامل الوكلاء · MCP",
     intro:
       "صل وكيلك بخادم TaskOrbit هذا. يخضع الوصول لدورك في مساحة العمل وصلاحيات الرمز.",
-    step1: "١. إنشاء رمز شخصي",
+    step1: "إنشاء رمز شخصي",
     name: "اسم الرمز",
     days: "ينتهي بعد (أيام)",
     write: "السماح بتعديل بيانات العمل",
@@ -95,13 +103,14 @@ const copy = {
       "ابدأ بالقراءة فقط. تتيح الإدارة الوصول إلى الخادم بالكامل؛ فعّلها فقط لوكيل موثوق.",
     create: "إنشاء رمز",
     once: "انسخ الرمز الآن. يظهر مرة واحدة فقط؛ يخزن TaskOrbit بصمته فقط.",
+    token: "رمز MCP",
     hide: "حفظت الرمز",
-    step2: "٢. إعداد الوكيل",
+    step2: "إعداد الوكيل",
     client: "الوكيل / طريقة الاتصال",
     hint: "استبدل YOUR_TOKEN بالرمز في إعدادات الوكيل الخاصة. لا تحفظه في Git. للأمثلة التي تستخدم متغير البيئة، عرّف TASKORBIT_TOKEN في بيئة تشغيل الوكيل ثم أعد تشغيله بالكامل.",
     stdio:
       "يتطلب الجسر المحلي Node.js 22.18+. ضع JSON في إعدادات MCP لوكيلك. اختر مثال Windows على ويندوز.",
-    step3: "٣. الاتصال والتحقق",
+    step3: "اختبار الاتصال وحل المشكلات",
     verify:
       "أعد تشغيل الوكيل واطلب: «استخدم TaskOrbit لعرض مساحات عملي». اختر مساحة ومشروعًا قبل التعديل. إلغاء الرمز يوقف وصول الوكيل.",
     trouble:
@@ -123,7 +132,7 @@ const copy = {
     title: "AI 集成 · MCP",
     intro:
       "将代理连接到此 TaskOrbit 服务器。访问受您的工作区角色和令牌权限限制。",
-    step1: "1. 创建个人令牌",
+    step1: "创建个人令牌",
     name: "令牌名称",
     days: "有效天数",
     write: "允许编辑工作数据",
@@ -131,13 +140,14 @@ const copy = {
     scope: "建议从只读权限开始。实例管理可访问整个服务器，仅为可信代理启用。",
     create: "创建令牌",
     once: "现在复制令牌。它仅显示一次；TaskOrbit 只存储其哈希值。",
+    token: "MCP 令牌",
     hide: "我已保存令牌",
-    step2: "2. 配置代理",
+    step2: "配置代理",
     client: "代理 / 连接方式",
     hint: "在代理的私人配置中用您的令牌替换 YOUR_TOKEN。不要提交到 Git。使用环境变量的示例需要在启动代理的环境中定义 TASKORBIT_TOKEN，然后完全重启代理。",
     stdio:
       "本地桥接需要 Node.js 22.18+。将 JSON 放入代理的 MCP 配置。Windows 用户请选择 Windows 示例。",
-    step3: "3. 连接并验证",
+    step3: "测试连接和排查问题",
     verify:
       "重启代理并要求：“使用 TaskOrbit 列出我的工作区”。编辑前先选择工作区和项目。撤销令牌会断开代理的访问。",
     trouble:
@@ -172,7 +182,9 @@ export function McpIntegrations({
   admin: boolean;
 }) {
   const t = copy[locale];
-  const [tokens, setTokens] = useState<Token[]>([]),
+  const direction = localeDirection(locale) === "rtl" ? "RTL" : "LTR";
+  const [tokens, setTokens] = useState<Token[]>(),
+    [tokensFailed, setTokensFailed] = useState(false),
     [name, setName] = useState(""),
     [days, setDays] = useState("30"),
     [write, setWrite] = useState(false),
@@ -234,10 +246,15 @@ export function McpIntegrations({
           : JSON.stringify(stdio, null, 2);
   const guide = `https://github.com/sajadjanat/taskorbit/blob/main/docs/MCP${locale === "en" ? "" : locale === "zh-CN" ? ".zh-CN" : "." + locale}.md`;
   async function load() {
-    setTokens(await api<Token[]>("/me/tokens"));
+    setTokensFailed(false);
+    try {
+      setTokens(await api<Token[]>("/me/tokens"));
+    } catch {
+      setTokensFailed(true);
+    }
   }
   useEffect(() => {
-    void load().catch((e) => setError(e.message));
+    void load();
   }, []);
   async function copyText(value: string, label: string) {
     try {
@@ -282,172 +299,200 @@ export function McpIntegrations({
     }
   }
   return (
-    <section className="panel settings-panel mcp-panel">
-      <h2>
-        <Plug size={20} />
-        {t.title}
-      </h2>
-      <p className="muted">{t.intro}</p>
+    <section className="mcp-panel">
+      <header className="mcp-heading">
+        <Plug size={22} aria-hidden="true" />
+        <div>
+          <h2>{t.title}</h2>
+          <p className="muted">{t.intro}</p>
+        </div>
+      </header>
       {error && (
         <p role="alert" className="error">
           {error}
         </p>
       )}
-      <h3>{t.step1}</h3>
-      <form onSubmit={create} className="mcp-token-form">
-        <div>
-          <Label htmlFor="mcp-name">{t.name}</Label>
-          <Input
-            id="mcp-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            maxLength={200}
-            placeholder="My agent"
-          />
-        </div>
-        <div>
-          <Label htmlFor="mcp-days">{t.days}</Label>
-          <Input
-            id="mcp-days"
-            type="number"
-            min={1}
-            max={365}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-            required
-          />
-        </div>
-        <label className="mcp-check">
-          <input
-            type="checkbox"
-            checked={write}
-            onChange={(e) => setWrite(e.target.checked)}
-          />
-          {t.write}
-        </label>
-        {admin && (
-          <label className="mcp-check">
-            <input
-              type="checkbox"
-              checked={manage}
-              onChange={(e) => setManage(e.target.checked)}
-            />
-            {t.admin}
-          </label>
-        )}
-        <p className="muted">{t.scope}</p>
-        <Button type="submit" disabled={busy}>
-          <KeyRound size={16} />
-          {t.create}
-        </Button>
-      </form>
-      {secret && (
-        <div className="mcp-secret" role="status">
-          <p>{t.once}</p>
-          <Input
-            aria-label="MCP token"
-            value={secret}
-            readOnly
-            autoComplete="off"
-            dir="ltr"
-          />
-          <div className="mcp-actions">
-            <Button
-              onClick={() => void copyText(secret, "token")}
-              variant="outline"
-            >
-              <Copy size={15} />
-              {copied === "token" ? t.copied : t.copy}
+      <div className="mcp-grid">
+        <Card as="section" flat className="mcp-card">
+          <h3>
+            <KeyRound size={17} aria-hidden="true" />
+            {t.step1}
+          </h3>
+          <form onSubmit={create} className="mcp-token-form">
+            <div className="mcp-field-row">
+              <Input
+                label={t.name}
+                direction={direction}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                maxLength={200}
+                placeholder="My agent"
+              />
+              <Input
+                label={t.days}
+                direction={direction}
+                type="number"
+                min={1}
+                max={365}
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                required
+              />
+            </div>
+            <div className="mcp-permissions">
+              <Checkbox
+                label={t.write}
+                checked={write}
+                onChange={(e) => setWrite(e.target.checked)}
+              />
+              {admin && (
+                <Checkbox
+                  label={t.admin}
+                  checked={manage}
+                  onChange={(e) => setManage(e.target.checked)}
+                />
+              )}
+              <p className="muted">{t.scope}</p>
+            </div>
+            <Button type="submit" disabled={busy}>
+              <KeyRound size={16} />
+              {t.create}
             </Button>
-            <Button onClick={() => setSecret("")} variant="ghost">
-              {t.hide}
+          </form>
+          {secret && (
+            <div className="mcp-secret">
+              <p role="status">{t.once}</p>
+              <Input
+                label={t.token}
+                direction="LTR"
+                value={secret}
+                readOnly
+                autoComplete="off"
+              />
+              <div className="mcp-actions">
+                <Button
+                  onClick={() => void copyText(secret, "token")}
+                  variant="Secondary"
+                >
+                  <Copy size={15} />
+                  {copied === "token" ? t.copied : t.copy}
+                </Button>
+                <Button onClick={() => setSecret("")} variant="tertiary">
+                  {t.hide}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+        <Card as="section" flat className="mcp-card">
+          <h3>
+            <CodeXml size={17} aria-hidden="true" />
+            {t.step2}
+          </h3>
+          <Select
+            native
+            label={t.client}
+            value={client}
+            onChange={(e) => {
+              setClient(e.target.value);
+              setCopied("");
+            }}
+          >
+            <option value="codex">Codex · ~/.codex/config.toml</option>
+            <option value="cursor">Cursor · ~/.cursor/mcp.json</option>
+            <option value="claude">
+              Claude Code · ~/.claude.json / .mcp.json
+            </option>
+            <option value="stdio">
+              Claude Desktop / stdio · macOS / Linux
+            </option>
+            <option value="stdio-windows">
+              Claude Desktop / stdio · Windows
+            </option>
+          </Select>
+          <CodeBlock
+            compact
+            className="mcp-code"
+            title={t.step2}
+            code={config}
+            copyLabel={t.copy}
+            syntaxHighlight={false}
+          />
+          <p className="muted">
+            {client.startsWith("stdio") ? t.stdio : t.hint}
+          </p>
+          <p className="mcp-endpoint-label">{t.endpoint}</p>
+          <div className="mcp-endpoint">
+            <code dir="ltr">{endpoint}</code>
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => void copyText(endpoint, "endpoint")}
+              aria-label={t.copy + " MCP URL"}
+            >
+              <Copy size={16} />
             </Button>
           </div>
-        </div>
-      )}
-      <h3>{t.step2}</h3>
-      <Label htmlFor="mcp-client">{t.client}</Label>
-      <select
-        id="mcp-client"
-        value={client}
-        onChange={(e) => {
-          setClient(e.target.value);
-          setCopied("");
-        }}
-      >
-        <option value="codex">Codex · ~/.codex/config.toml</option>
-        <option value="cursor">Cursor · ~/.cursor/mcp.json</option>
-        <option value="claude">Claude Code · ~/.claude.json / .mcp.json</option>
-        <option value="stdio">Claude Desktop / stdio · macOS / Linux</option>
-        <option value="stdio-windows">Claude Desktop / stdio · Windows</option>
-      </select>
-      <p className="muted">{client.startsWith("stdio") ? t.stdio : t.hint}</p>
-      <div className="mcp-code">
-        <pre dir="ltr" tabIndex={0}>
-          {config}
-        </pre>
-        <Button
-          onClick={() => void copyText(config, "config")}
-          variant="outline"
-        >
-          <Copy size={15} />
-          {copied === "config" ? t.copied : t.copy}
-        </Button>
+        </Card>
       </div>
-      <Label>{t.endpoint}</Label>
-      <div className="mcp-endpoint">
-        <code dir="ltr">{endpoint}</code>
-        <Button
-          variant="ghost"
-          onClick={() => void copyText(endpoint, "endpoint")}
-          aria-label={t.copy + " MCP URL"}
-        >
-          <Copy size={16} />
-        </Button>
-      </div>
-      <h3>{t.step3}</h3>
-      <p>{t.verify}</p>
-      <p className="muted">{t.trouble}</p>
-      <a href={guide} target="_blank" rel="noreferrer">
-        {t.guide} ↗
-      </a>
-      <h3>{t.tokens}</h3>
-      {!tokens.length ? (
-        <p className="muted">{t.empty}</p>
-      ) : (
-        <ul className="mcp-token-list">
-          {tokens.map((token) => (
-            <li key={token.id}>
-              <div>
-                <strong>{token.name}</strong>
-                <small>
-                  {token.scopes
-                    .map((s) =>
-                      s === "read"
-                        ? t.read
-                        : s === "write"
-                          ? t.writeLabel
-                          : t.adminLabel,
-                    )
-                    .join(" · ")}{" "}
-                  · {new Date(token.expires).toLocaleDateString(locale)}
-                  {token.expires < Date.now() ? ` · ${t.expired}` : ""}
-                </small>
-              </div>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => void revoke(token.id)}
-                aria-label={`${t.revoke} ${token.name}`}
-              >
-                <Trash2 size={16} />
-                {t.revoke}
+      <Card as="section" flat className="mcp-card">
+        <h3>{t.tokens}</h3>
+        <div className="mcp-token-results" aria-busy={!tokens && !tokensFailed}>
+          {tokensFailed ? (
+            <div className="mcp-actions">
+              <p role="alert">{messages[locale].error}</p>
+              <Button size="sm" variant="Secondary" onClick={() => void load()}>
+                {messages[locale].retry}
               </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+            </div>
+          ) : !tokens ? (
+            <ContentSkeleton rows={1} label={messages[locale].loading} />
+          ) : !tokens.length ? (
+            <p className="muted">{t.empty}</p>
+          ) : (
+            <ul className="mcp-token-list">
+              {tokens.map((token) => (
+                <li key={token.id}>
+                  <div>
+                    <strong>{token.name}</strong>
+                    <small>
+                      {token.scopes
+                        .map((s) =>
+                          s === "read"
+                            ? t.read
+                            : s === "write"
+                              ? t.writeLabel
+                              : t.adminLabel,
+                        )
+                        .join(" · ")}{" "}
+                      · {new Date(token.expires).toLocaleDateString(locale)}
+                      {token.expires < Date.now() ? ` · ${t.expired}` : ""}
+                    </small>
+                  </div>
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void revoke(token.id)}
+                    aria-label={`${t.revoke} ${token.name}`}
+                  >
+                    <Trash2 size={16} />
+                    {t.revoke}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+      <AccordionItem className="mcp-help" title={t.step3}>
+        <p>{t.verify}</p>
+        <p className="muted">{t.trouble}</p>
+        <a href={guide} target="_blank" rel="noreferrer">
+          {t.guide} ↗
+        </a>
+      </AccordionItem>
     </section>
   );
 }

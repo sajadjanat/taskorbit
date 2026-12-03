@@ -1,4 +1,13 @@
-# TaskOrbit 0.3.4 — My work and personal views
+# TaskOrbit 0.3.5 — Workspace search, documents, and updates
+
+- Open workspace search with Ctrl+K on English and Persian keyboard layouts, or Command+K on macOS. Results are grouped by work item, project, sprint, and document, with arrow-key navigation.
+- Search matches Persian and Arabic letter variants, half-spaces, and Persian, Arabic, and Latin digits in references. Workspace and project access rules still apply.
+- The document editor adds a Markdown toolbar, formatting shortcuts, checklists, tables, code blocks, and preview. Existing documents use the same storage and version checks.
+- Server updates are available under Settings → Updates. The progress dialog displays download, backup, installation, and health verification, and reconnects while the server restarts.
+- My Work and settings controls follow the TaskOrbit palette. The MCP connection screen is organized into setup and token management, and empty states are centered.
+- Release checks cover Chromium, iPhone WebKit emulation, and native packages. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.3.4
 
 - My work brings assignments and collaborations across accessible projects into one list. Search and filter by project or status, sort by due date, recent activity or priority, and optionally group by project.
 - Save and pin personal views. They follow your account across devices. Open a task and return to the same filtered list.

@@ -575,6 +575,21 @@ test("global search respects membership and searches tasks, projects, sprints an
   );
   assert.ok(rows.some((r) => r.id === item.id));
   assert.ok(rows.every((r) => r.workspace_id === f.workspace.id));
+  const persian = await f.ok(`/projects/${f.project.id}/tasks`, "POST", {
+    title: "پیگیری کیفیت نرم‌افزار",
+  });
+  for (const query of [
+    "كيفيت نرم افزار",
+    `test-${String(persian.number).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}`,
+  ]) {
+    const matches = await f.ok(
+      `/search?q=${encodeURIComponent(query)}`,
+      "GET",
+      undefined,
+      "member",
+    );
+    assert.ok(matches.some((row) => row.id === persian.id));
+  }
   assert.equal(
     (await f.ok("/search?q=SECRET", "GET", undefined, "member")).length,
     0,

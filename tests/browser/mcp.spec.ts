@@ -19,6 +19,22 @@ test("MCP settings create a token once, generate agent configs and revoke access
   });
   expect(login.ok()).toBeTruthy();
   await page.context().addCookies((await request.storageState()).cookies);
+  await page.route("**/sw.js", (route) => route.abort());
+  await page.addInitScript(() =>
+    localStorage.setItem("taskorbit.theme", "dark"),
+  );
+  let releaseTokens!: () => void;
+  const pendingTokens = new Promise<void>((resolve) => {
+    releaseTokens = resolve;
+  });
+  let interceptInitialTokens = true;
+  await page.route("**/api/me/tokens", async (route) => {
+    if (interceptInitialTokens && route.request().method() === "GET") {
+      interceptInitialTokens = false;
+      await pendingTokens;
+    }
+    await route.continue();
+  });
   await page.goto("/");
   if ((page.viewportSize()?.width || 1280) < 760)
     await page.locator(".mobile-toggle").click();
@@ -31,8 +47,28 @@ test("MCP settings create a token once, generate agent configs and revoke access
   await expect(
     panel.getByRole("heading", { name: "AI integrations · MCP" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Integrations", exact: true }),
+  ).toHaveCSS("color", "rgb(233, 183, 95)");
+  await expect(panel.getByRole("button", { name: "Create token" })).toHaveCSS(
+    "background-color",
+    "rgb(233, 183, 95)",
+  );
+  const results = panel.locator(".mcp-token-results");
+  await expect(results).toHaveAttribute("aria-busy", "true");
+  const cardPositions = () =>
+    panel.locator(".mcp-card").evaluateAll((cards) =>
+      cards.map((card) => {
+        const { x, y, width, height } = card.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+  const before = await cardPositions();
+  releaseTokens();
+  await expect(results).toHaveAttribute("aria-busy", "false");
+  expect(await cardPositions()).toEqual(before);
   await panel
-    .getByLabel("Token name", { exact: true })
+    .getByRole("textbox", { name: /^Token name/ })
     .fill(`UI agent ${testInfo.project.name}`);
   await panel
     .getByRole("button", { name: "Create token", exact: true })
@@ -68,6 +104,9 @@ test("MCP settings create a token once, generate agent configs and revoke access
   await expect(panel.locator("pre")).toContainText(
     `taskorbit-mcp-${version}.tgz`,
   );
+  await panel
+    .getByText("Test the connection and troubleshoot", { exact: true })
+    .click();
   await expect(
     panel.getByRole("link", { name: /Full setup guide/ }),
   ).toHaveAttribute("href", /docs\/MCP\.md$/);

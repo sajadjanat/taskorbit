@@ -1,5 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, ContentSkeleton, Input, Select } from "@telefonchy/react";
+import {
+  Button,
+  ContentSkeleton,
+  EmptyState,
+  Input,
+  Select,
+} from "@telefonchy/react";
 import { Pin } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Locale } from "@/lib/i18n";
@@ -491,7 +497,7 @@ export function MyWork({
         ) : !items ? (
           <ContentSkeleton variant="text" rows={4} label={t("loading")} />
         ) : !matching.length ? (
-          <p>{empty}</p>
+          <EmptyState className="empty" title={empty} size="sm" />
         ) : (
           Array.from(groups, ([key, rows]) => (
             <section key={key}>

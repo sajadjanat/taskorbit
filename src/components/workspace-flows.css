@@ -1,5 +1,65 @@
 @import "@telefonchy/css" layer(telefonchy);
 
+/* Adapt the shared controls to the active TaskOrbit theme, including custom palettes. */
+:root {
+  --color-text-primary: var(--foreground);
+  --color-text-secondary: var(--muted);
+  --color-text-link: var(--primary);
+  --color-text-inverse: var(--primary-foreground);
+  --color-bg-surface: var(--card);
+  --color-bg-surface-subtle: var(--secondary);
+  --color-border-default: var(--border);
+  --color-border-subtle: var(--border);
+  --color-border-focus: var(--primary);
+  --color-action-primary-default: var(--primary);
+  --selection-border-default: var(--border);
+  --field-background-default: var(--card);
+  --field-background-disabled: var(--secondary);
+  --field-border-default: var(--border);
+  --field-border-hover: var(--primary);
+  --field-focus-ring: var(--primary);
+  --field-text-value: var(--foreground);
+  --field-text-placeholder: var(--muted);
+  --field-text-disabled: var(--muted);
+  --button-primary-background-default: var(--primary);
+  --button-primary-background-hover: color-mix(
+    in srgb,
+    var(--primary) 88%,
+    var(--card)
+  );
+  --button-primary-background-pressed: color-mix(
+    in srgb,
+    var(--primary) 80%,
+    var(--card)
+  );
+  --button-primary-content-default: var(--primary-foreground);
+  --button-secondary-background-default: var(--secondary);
+  --button-secondary-background-hover: color-mix(
+    in srgb,
+    var(--secondary) 92%,
+    var(--primary)
+  );
+  --button-secondary-background-pressed: var(--border);
+  --button-secondary-content-default: var(--foreground);
+  --color-action-disabled-background: var(--secondary);
+  --color-action-disabled-content: var(--muted);
+  --tc-semantic-surface-canvas: var(--background);
+  --tc-semantic-surface-raised: var(--card);
+  --tc-semantic-surface-subtle: var(--secondary);
+  --tc-semantic-text-primary: var(--foreground);
+  --tc-semantic-text-secondary: var(--muted);
+  --tc-semantic-text-tertiary: var(--muted);
+  --tc-semantic-text-disabled: var(--muted);
+  --tc-semantic-border-default: var(--border);
+  --tc-semantic-border-subtle: var(--border);
+  --tc-semantic-focus-ring: var(--primary);
+  --tc-semantic-action-primary: var(--primary);
+  --tc-semantic-action-onPrimary: var(--primary-foreground);
+  --tc-semantic-action-hover: var(--button-primary-background-hover);
+  --tc-semantic-action-active: var(--button-primary-background-pressed);
+  --k-bg-brand-subtle: color-mix(in srgb, var(--primary) 12%, var(--card));
+}
+
 .my-work {
   display: grid;
   gap: var(--tc-primitive-space-4);
@@ -85,7 +145,7 @@
   margin-inline-end: 0.3rem;
 }
 .my-work-row:focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
@@ -119,6 +179,244 @@
 
 .settings-stack > .settings-panel {
   margin: 0;
+}
+
+.mcp-panel,
+.mcp-card,
+.mcp-token-form,
+.mcp-permissions,
+.server-update-progress {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--tc-primitive-space-3);
+}
+.mcp-grid {
+  display: grid;
+  gap: var(--tc-primitive-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+.mcp-card {
+  padding: clamp(var(--tc-primitive-space-3), 3vw, var(--tc-primitive-space-5));
+}
+.mcp-heading,
+.mcp-card h3,
+.mcp-actions,
+.mcp-endpoint {
+  display: flex;
+  align-items: center;
+  gap: var(--tc-primitive-space-2);
+}
+.mcp-heading {
+  padding-block: var(--tc-primitive-space-2);
+}
+.mcp-heading > svg,
+.mcp-card h3 > svg {
+  flex: none;
+  color: var(--primary);
+}
+.mcp-heading p,
+.mcp-card p,
+.mcp-help p {
+  line-height: 1.65;
+}
+.mcp-card h3 {
+  font-size: 1rem;
+}
+.mcp-heading h2 {
+  margin-block-end: 0.25rem;
+}
+.mcp-field-row {
+  display: grid;
+  gap: var(--tc-primitive-space-2);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.mcp-card .tc-field,
+.mcp-card .k-select,
+.mcp-card .tc-field input {
+  width: 100%;
+  min-inline-size: 0;
+}
+.mcp-token-form > button {
+  justify-self: start;
+}
+.mcp-permissions,
+.mcp-secret {
+  padding: var(--tc-primitive-space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+.mcp-secret {
+  display: grid;
+  gap: var(--tc-primitive-space-2);
+  border-color: var(--primary);
+}
+.mcp-actions {
+  flex-wrap: wrap;
+}
+.mcp-code {
+  margin: 0;
+  --tc-component-code-surface: var(--secondary);
+  --tc-component-code-foreground: var(--foreground);
+  --tc-component-code-selection: var(--border);
+}
+.mcp-endpoint {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.mcp-endpoint-label {
+  font-weight: 600;
+}
+.mcp-token-results {
+  min-block-size: 3.5rem;
+}
+.mcp-token-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mcp-token-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tc-primitive-space-2);
+  padding-block: var(--tc-primitive-space-2);
+  overflow-wrap: anywhere;
+}
+.mcp-token-list li + li {
+  border-block-start: 1px solid var(--border);
+}
+.mcp-token-list small {
+  display: block;
+  color: var(--muted);
+}
+.mcp-help p + p,
+.mcp-help a {
+  margin-block-start: var(--tc-primitive-space-2);
+}
+.mcp-help a {
+  display: inline-block;
+  color: var(--primary);
+  text-decoration: underline;
+}
+.server-update-progress p[role="status"] {
+  font-weight: 650;
+}
+
+.editor-dialog.document-editor-dialog {
+  max-width: 62rem !important;
+}
+.document-editor {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-inline-size: 0;
+}
+.document-editor-header,
+.document-editor-modes,
+.document-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tc-primitive-space-1);
+}
+.document-editor-header {
+  justify-content: space-between;
+  padding: var(--tc-primitive-space-2);
+}
+.document-toolbar {
+  padding: var(--tc-primitive-space-2);
+  border-block: 1px solid var(--border);
+  background: var(--secondary);
+}
+.document-editor-content {
+  min-inline-size: 0;
+  display: grid;
+}
+.document-editor-content[data-mode="sideBySide"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.document-editor-content .k-field,
+.document-editor-content textarea,
+.document-preview {
+  min-inline-size: 0;
+  min-block-size: 16rem;
+}
+.document-editor-content textarea {
+  border: 0;
+  border-radius: 0;
+  padding: var(--tc-primitive-space-3);
+  box-shadow: none;
+  line-height: 1.8;
+}
+.document-editor-content textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.document-preview {
+  padding: var(--tc-primitive-space-3);
+  border-block-start: 1px solid var(--border);
+}
+[data-mode="sideBySide"] > .document-preview {
+  border-block-start: 0;
+  border-inline-start: 1px solid var(--border);
+}
+.document-markdown {
+  display: grid;
+  gap: var(--tc-primitive-space-3);
+  line-height: 1.8;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.document-markdown p {
+  white-space: pre-line;
+}
+.document-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  line-height: 1.4;
+}
+.document-markdown h2 {
+  font-size: 1.25rem;
+}
+.document-markdown ul {
+  list-style: disc;
+}
+.document-markdown ol {
+  list-style: decimal;
+}
+.document-markdown :is(ul, ol) {
+  padding-inline-start: 1.5rem;
+}
+.document-markdown .task-list-item {
+  list-style: none;
+}
+.document-markdown input[type="checkbox"] {
+  accent-color: var(--primary);
+}
+.document-markdown blockquote {
+  padding-inline-start: var(--tc-primitive-space-3);
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted);
+}
+.document-markdown pre,
+.document-table {
+  min-inline-size: 0;
+  overflow: auto;
+}
+.document-markdown pre {
+  background: var(--secondary);
+  border-radius: var(--radius);
+  padding: var(--tc-primitive-space-3);
+  direction: ltr;
+}
+.document-markdown :is(td, th) {
+  padding: var(--tc-primitive-space-2);
+  border: 1px solid var(--border);
+}
+.document-markdown a {
+  text-decoration: underline;
+  color: var(--primary);
 }
 
 .draft-status,
@@ -203,10 +501,40 @@
 }
 
 @media (max-width: 760px) {
+  .document-toolbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .document-toolbar button {
+    justify-self: center;
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+  .document-editor-content .k-field,
+  .document-editor-content textarea,
+  .document-preview {
+    min-block-size: 13rem;
+  }
+  .document-editor-content textarea {
+    max-block-size: 40dvh;
+  }
+  .document-editor-content[data-mode="sideBySide"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-mode="sideBySide"] > .document-preview {
+    border-block-start: 1px solid var(--border);
+    border-inline-start: 0;
+  }
   .detail-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .workspace-settings .tc-tabs {
     overflow-x: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  .mcp-field-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

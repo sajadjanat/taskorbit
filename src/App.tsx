@@ -13,14 +13,13 @@ import { Updates, WebUpdateNotice } from "./components/updates";
 import { EntryShell } from "./components/entry-shell";
 import { PasswordRecovery } from "./components/password-recovery";
 import {
-  GlobalSearch,
   Inbox,
   BulkActions,
   SprintReportButton,
   ProjectTransfer,
   RecurrenceBadge,
-  type SearchResult,
 } from "./components/workflow-tools";
+import { GlobalSearch, type SearchResult } from "./components/global-search";
 import { workflowMessages } from "./lib/workflow-i18n";
 import { collaborationMessages } from "./lib/collaboration-i18n";
 import { McpIntegrations } from "./components/mcp-integrations";
@@ -68,7 +67,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Button as KitButton } from "@telefonchy/react";
+import { Button as KitButton, EmptyState } from "@telefonchy/react";
+import { DocumentEditor, DocumentMarkdown } from "./components/document-editor";
 import { WorkspaceSettings } from "./components/workspace-settings";
 import { MyWork } from "./components/my-work";
 import { TaskDescription } from "./components/task-description";
@@ -880,7 +880,14 @@ function AppContent({
         !editor &&
         !detail &&
         (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === "k"
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        !e.defaultPrevented &&
+        !e.isComposing &&
+        (e.code === "KeyK" ||
+          e.key.toLowerCase() === "k" ||
+          ((!e.code || e.code === "Unidentified") && e.key === "ن"))
       ) {
         e.preventDefault();
         setSearchOpen((v) => !v);
@@ -1301,24 +1308,28 @@ function AppContent({
       capacity: 0,
     });
   const empty = (title: string, hint?: string, action?: ReactNode) => (
-    <div className="empty">
-      {[t("projectHint"), t("noTasks")].includes(title) ? (
-        <img
-          className="empty-orbit"
-          src="/onboarding-orbit.webp"
-          alt=""
-          width={144}
-          height={144}
-        />
-      ) : (
-        <Orbit size={38} />
-      )}
-      <h3>{title}</h3>
-      {(hint || title === t("projectHint")) && (
-        <p>{hint || t("gettingStartedHint")}</p>
-      )}
-      {action}
-    </div>
+    <EmptyState
+      className="empty k-empty--icon-plain"
+      title={title}
+      description={
+        hint ||
+        (title === t("projectHint") ? t("gettingStartedHint") : undefined)
+      }
+      actions={action}
+      icon={
+        [t("projectHint"), t("noTasks")].includes(title) ? (
+          <img
+            className="empty-orbit"
+            src="/onboarding-orbit.webp"
+            alt=""
+            width={144}
+            height={144}
+          />
+        ) : (
+          <Orbit aria-hidden="true" size={38} />
+        )
+      }
+    />
   );
   const issueTag = (task: Task) => (
     <span className="issue-id">
@@ -2980,7 +2991,11 @@ function AppContent({
                         </div>
                       </div>
                       <div className="document-body">
-                        {p.body || t("empty")}
+                        {p.body ? (
+                          <DocumentMarkdown value={p.body} />
+                        ) : (
+                          t("empty")
+                        )}
                       </div>
                     </section>
                   ))}
@@ -3006,7 +3021,6 @@ function AppContent({
               )}
               {section === "members" && (
                 <>
-                  <p className="muted mb-5">{t("teamAccountsHint")}</p>
                   <div className="table-wrap members-table">
                     <table>
                       <thead>
@@ -3075,7 +3089,6 @@ function AppContent({
               )}
               {section === "admin" && !!user.admin && (
                 <>
-                  <Updates locale={locale} />
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -3370,7 +3383,13 @@ function AppContent({
           if (!v && !busy) setEditor(null);
         }}
       >
-        <DialogContent className="editor-dialog">
+        <DialogContent
+          className={
+            editor?.kind === "page"
+              ? "editor-dialog document-editor-dialog"
+              : "editor-dialog"
+          }
+        >
           <DialogHeader>
             <DialogTitle>
               {editor
@@ -3401,7 +3420,7 @@ function AppContent({
             <DialogDescription>
               {editor?.data.accessOnly
                 ? String(editor.data.name)
-                : editor?.kind === "task"
+                : editor?.kind === "task" || editor?.kind === "page"
                   ? project?.name
                   : editor?.kind === "teamUser"
                     ? t("createTeamAccountHint")
@@ -3461,6 +3480,18 @@ function AppContent({
                           taskDrafts.current.set(taskDraftKey.current, data);
                         setEditor({ ...editor, data });
                       };
+                      if (editor.kind === "page" && field.key === "body") {
+                        return (
+                          <div key={field.key} className="field wide">
+                            <DocumentEditor
+                              locale={locale}
+                              label={t("body")}
+                              value={String(value ?? "")}
+                              onChange={set}
+                            />
+                          </div>
+                        );
+                      }
                       return (
                         <div
                           key={field.key}
@@ -3492,7 +3523,7 @@ function AppContent({
                                   ? "task-description-hint"
                                   : undefined
                               }
-                              rows={field.key === "body" ? 12 : 4}
+                              rows={4}
                               value={String(value || "")}
                               maxLength={30000}
                               onChange={(e) => set(e.target.value)}
@@ -3647,7 +3678,7 @@ function AppContent({
               )}
               <div
                 className={
-                  editor.kind === "task"
+                  editor.kind === "task" || editor.kind === "page"
                     ? "dialog-actions task-editor-actions"
                     : "dialog-actions"
                 }

@@ -67,7 +67,7 @@ async function accessible(page: Page) {
   expect(
     (
       await new AxeBuilder({ page })
-        .include('[role="dialog"]')
+        .include(':is([role="dialog"], dialog[open])')
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze()
     ).violations,
@@ -194,6 +194,124 @@ test("My work opens assigned tasks across projects and keeps pinned views", asyn
   expect(
     await work.evaluate((element) => element.scrollWidth - element.clientWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test("global search opens from a Persian keyboard and navigates mixed-language results", async ({
+  page,
+  request,
+}, info) => {
+  const { project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-search-fa`,
+    false,
+  );
+  const item = await request.post(`/api/projects/${project.id}/tasks`, {
+    data: { title: "کیفیت نرم‌افزار", description: "Release checklist" },
+  });
+  expect(item.ok()).toBeTruthy();
+  expect(
+    (
+      await request.post(`/api/projects/${project.id}/tasks`, {
+        data: { title: "کیفیت نرم‌افزار نسخهٔ دوم" },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await page.addInitScript(() =>
+    localStorage.setItem("taskorbit.locale", "fa"),
+  );
+  await page.goto("/");
+  await expect(page.locator(".page-header h1")).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ن",
+        code: "KeyK",
+        ctrlKey: true,
+        cancelable: true,
+        bubbles: true,
+      }),
+    ),
+  );
+  const dialog = page.getByRole("dialog", { name: "جست‌وجو در فضای کاری" });
+  const search = dialog.getByRole("combobox");
+  await expect(search).toBeFocused();
+  await search.fill("كيفيت نرم افزار");
+  const options = dialog.getByRole("option");
+  await expect(options).toHaveCount(2);
+  const firstActive = await search.getAttribute("aria-activedescendant");
+  await search.press("ArrowDown");
+  await expect(search).not.toHaveAttribute(
+    "aria-activedescendant",
+    firstActive!,
+  );
+  await search.fill("RELEASE CHECKLIST");
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText("کیفیت نرم‌افزار");
+  await search.press("Enter");
+  await expect(dialog).not.toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: /کیفیت نرم‌افزار/ }),
+  ).toBeVisible();
+});
+
+test("centers an empty project grid and saves, previews and reopens formatted documentation", async ({
+  page,
+  request,
+}, info) => {
+  const { project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-documents`,
+  );
+  await nav(page, /^Modules$/);
+  const grid = page.locator(".resource-grid");
+  const empty = grid.locator(".empty");
+  await expect(empty).toBeVisible();
+  const [gridBounds, emptyBounds] = await Promise.all([
+    grid.boundingBox(),
+    empty.boundingBox(),
+  ]);
+  expect(
+    Math.abs(
+      gridBounds!.x +
+        gridBounds!.width / 2 -
+        (emptyBounds!.x + emptyBounds!.width / 2),
+    ),
+  ).toBeLessThan(2);
+
+  await nav(page, /^Pages$/);
+  await page.getByRole("button", { name: "New page", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title", { exact: true }).fill("Release playbook");
+  const editor = dialog.getByRole("textbox", { name: "Content" });
+  await editor.fill("Rollout\nBefore starting:");
+  await editor.evaluate((input: HTMLTextAreaElement) =>
+    input.setSelectionRange(0, 7),
+  );
+  await dialog.getByRole("button", { name: "Heading", exact: true }).click();
+  await expect(editor).toHaveValue("## Rollout\nBefore starting:");
+  await editor.evaluate((input: HTMLTextAreaElement) => {
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+  await editor.press("Enter");
+  await dialog.getByRole("button", { name: "Checklist", exact: true }).click();
+  await editor.pressSequentially("Verify backup");
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = dialog.getByRole("region", { name: "Preview" });
+  await expect(preview.getByRole("heading", { name: "Rollout" })).toBeVisible();
+  await expect(preview.locator('input[type="checkbox"]')).toBeVisible();
+  await saveCreated(page, `/projects/${project.id}/pages`);
+
+  const saved = page
+    .locator(".document")
+    .filter({ hasText: "Release playbook" });
+  await expect(saved.getByRole("heading", { name: "Rollout" })).toBeVisible();
+  await expect(saved.getByText("Verify backup")).toBeVisible();
+  await saved.getByRole("button", { name: "Edit" }).click();
+  await expect(editor).toHaveValue(
+    "## Rollout\nBefore starting:\n- [ ] Verify backup",
+  );
 });
 
 test("quick task drafts, persistent checklist, and settings sections", async ({
@@ -444,7 +562,7 @@ test("instance update status survives a release check failure and handles reconn
   await page.route("**/sw.js", (route) => route.abort());
   await workspace(page, request, `${info.project.name}-update-recovery`);
   let releaseAvailable = false;
-  let status: { state: string; phase?: string } = {
+  let status: { state: string; phase?: string; version?: string } = {
     state: "running",
     phase: "downloading",
   };
@@ -453,7 +571,7 @@ test("instance update status survives a release check failure and handles reconn
   await page.route("**/api/admin/updates", async (route) => {
     if (route.request().method() === "POST") {
       starts++;
-      status = { state: "running", phase: "checking_health" };
+      status = { state: "running", phase: "downloading" };
       return route.fulfill({ status: 202, json: status });
     }
     return route.fulfill(
@@ -474,6 +592,10 @@ test("instance update status survives a release check failure and handles reconn
   );
   await nav(page, /^Instance admin$/);
   const panel = page.locator(".update-panel");
+  await expect(panel).toHaveCount(0);
+  await nav(page, /^Settings$/);
+  await page.getByRole("tab", { name: "Updates", exact: true }).click();
+  await expect(panel).toBeVisible();
   const check = panel.getByRole("button", { name: "Check for updates" });
   const install = panel.getByRole("button", { name: "Install update" });
   await expect(panel.getByRole("status")).toContainText("Downloading image");
@@ -500,8 +622,27 @@ test("instance update status survives a release check failure and handles reconn
   status = { state: "idle" };
   await check.click();
   await install.click();
-  await expect(panel.getByRole("status")).toContainText(
+  const progress = page.getByRole("dialog", { name: "Server updates" });
+  const progressBar = progress.getByRole("progressbar");
+  await expect(progress.getByRole("status")).toContainText("Downloading image");
+  await expect(progressBar).not.toHaveAttribute("aria-valuenow");
+  status = { state: "running", phase: "backing_up" };
+  await expect(progress.locator('[aria-current="step"]')).toContainText(
+    "Backing up database",
+  );
+  await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
+  status = { state: "running", phase: "installing" };
+  await expect(progress.locator('[aria-current="step"]')).toContainText(
+    "Installing",
+  );
+  await expect(progressBar).toHaveAttribute("aria-valuenow", "2");
+  status = { state: "running", phase: "checking_health" };
+  await expect(progress.getByRole("status")).toContainText(
     "Verifying server health",
+  );
+  await expect(progress.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "3",
   );
   statusCode = 503;
   await page.waitForResponse(
@@ -509,13 +650,21 @@ test("instance update status survives a release check failure and handles reconn
       response.url().endsWith("/api/admin/updates/status") &&
       response.status() === 503,
   );
-  await expect(panel.getByRole("status")).toBeVisible();
+  await expect(
+    progress.getByText("Waiting for the server to reconnect…"),
+  ).toBeVisible();
   statusCode = 200;
-  status = { state: "complete", phase: "complete" };
-  await page.waitForEvent(
-    "framenavigated",
-    (frame) => frame === page.mainFrame(),
+  status = { state: "complete", phase: "complete", version: "0.3.1" };
+  await expect(
+    progress.getByText("Update installed successfully"),
+  ).toBeVisible();
+  await expect(progress.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "4",
   );
+  await expect(
+    progress.getByRole("button", { name: "Reload app" }),
+  ).toBeVisible();
   expect(starts).toBe(1);
 });
 
@@ -651,7 +800,12 @@ test("global keyboard search opens a task; recurring completion and bulk editing
     fullPage: true,
   });
   await search.press("Enter");
-  await expect(dialog.getByText(taskTitle, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Search your workspace" }),
+  ).not.toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: new RegExp(taskTitle + "$") }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Bulk edit", exact: true }).click();
   await dialog.getByLabel("Select all", { exact: true }).check();

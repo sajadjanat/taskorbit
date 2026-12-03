@@ -117,6 +117,19 @@ export function nextDueDate(date, recurrence) {
   return d.toISOString().slice(0, 10);
 }
 
+function normalizeSearch(value) {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[\u064B-\u065F\u0670\u0640\u200E\u200F\u061C]/g, "")
+    .replace(/[۰-۹٠-٩]/g, (digit) => String(digit.charCodeAt(0) & 15))
+    .replace(/[‐‑‒–—−]/g, "-")
+    .replace(/[\s\u200C\u200D]+/g, " ")
+    .trim();
+}
+
 export function mountWorkflows(
   app,
   { db, workspace, project, task, audit, taskSchema, taskRefs, decode, fail },
@@ -124,6 +137,7 @@ export function mountWorkflows(
   const uid = z.string().uuid();
   const today = () => new Date().toISOString().slice(0, 10);
   const permitted = (req) => projectAccessParams(req.user);
+  db.function("normalize_search", { deterministic: true }, normalizeSearch);
 
   function snapshot(sid, force = false) {
     if (!sid) return;
@@ -268,32 +282,34 @@ export function mountWorkflows(
   }
 
   app.get("/api/search", (req, res) => {
-    const q = z
-      .string()
-      .trim()
-      .max(100)
-      .parse(req.query.q || "");
+    const q = normalizeSearch(
+      z
+        .string()
+        .trim()
+        .max(100)
+        .parse(req.query.q || ""),
+    );
     if (q.length < 2) return res.json([]);
     const ps = permitted(req);
     const rows = [
       ...db
         .prepare(
-          `SELECT t.id,t.title,t.status,t.project_id,p.workspace_id,p.identifier||'-'||t.number AS reference,'task' AS kind FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.archived=0 AND ${accessSql} AND instr(lower(t.title||' '||t.description||' '||p.identifier||'-'||t.number),lower(?))>0 ORDER BY t.updated_at DESC LIMIT 30`,
+          `SELECT t.id,t.title,t.status,t.project_id,p.workspace_id,p.identifier||'-'||t.number AS reference,'task' AS kind FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.archived=0 AND ${accessSql} AND instr(normalize_search(t.title||' '||t.description||' '||p.identifier||'-'||t.number),?)>0 ORDER BY t.updated_at DESC LIMIT 30`,
         )
         .all(...ps, q),
       ...db
         .prepare(
-          `SELECT p.id,p.name AS title,p.id AS project_id,p.workspace_id,p.identifier AS reference,'project' AS kind FROM projects p WHERE p.archived=0 AND ${accessSql} AND instr(lower(p.name||' '||p.identifier),lower(?))>0 ORDER BY p.name LIMIT 10`,
+          `SELECT p.id,p.name AS title,p.id AS project_id,p.workspace_id,p.identifier AS reference,'project' AS kind FROM projects p WHERE p.archived=0 AND ${accessSql} AND instr(normalize_search(p.name||' '||p.identifier),?)>0 ORDER BY p.name LIMIT 10`,
         )
         .all(...ps, q),
       ...db
         .prepare(
-          `SELECT s.id,s.name AS title,s.project_id,p.workspace_id,p.identifier AS reference,'sprint' AS kind FROM sprints s JOIN projects p ON p.id=s.project_id WHERE p.archived=0 AND ${accessSql} AND instr(lower(s.name||' '||s.goal),lower(?))>0 ORDER BY s.start_date DESC LIMIT 10`,
+          `SELECT s.id,s.name AS title,s.project_id,p.workspace_id,p.identifier AS reference,'sprint' AS kind FROM sprints s JOIN projects p ON p.id=s.project_id WHERE p.archived=0 AND ${accessSql} AND instr(normalize_search(s.name||' '||s.goal),?)>0 ORDER BY s.start_date DESC LIMIT 10`,
         )
         .all(...ps, q),
       ...db
         .prepare(
-          `SELECT d.id,d.title,d.project_id,p.workspace_id,p.identifier AS reference,'page' AS kind FROM pages d JOIN projects p ON p.id=d.project_id WHERE p.archived=0 AND ${accessSql} AND instr(lower(d.title||' '||d.body),lower(?))>0 LIMIT 10`,
+          `SELECT d.id,d.title,d.project_id,p.workspace_id,p.identifier AS reference,'page' AS kind FROM pages d JOIN projects p ON p.id=d.project_id WHERE p.archived=0 AND ${accessSql} AND instr(normalize_search(d.title||' '||d.body),?)>0 LIMIT 10`,
         )
         .all(...ps, q),
     ];
