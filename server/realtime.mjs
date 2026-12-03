@@ -104,7 +104,11 @@ export function createRealtime(db) {
       const scope = db.prepare(sql).get(id);
       // Changing a project can grant or revoke access. Send a workspace refresh
       // without disclosing the project ID to anyone who can no longer see it.
-      if (kind === "projects" && !subresource && req.method === "PUT")
+      if (
+        kind === "projects" &&
+        !subresource &&
+        ["PUT", "PATCH"].includes(req.method)
+      )
         return { workspace_id: scope?.workspace_id, resource: "projects" };
       return { ...scope, resource };
     }

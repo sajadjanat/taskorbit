@@ -93,6 +93,21 @@ const taskSchema = z.object({
   recurrence: z.enum(["none", "daily", "weekly", "monthly"]).default("none"),
 });
 const hash = (v) => createHash("sha256").update(v).digest("hex");
+function attachmentPreviewType(bytes) {
+  const header = Buffer.from(bytes);
+  if (header.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")))
+    return "image/png";
+  if (header.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))
+    return "image/jpeg";
+  if (["GIF87a", "GIF89a"].includes(header.toString("ascii", 0, 6)))
+    return "image/gif";
+  if (
+    header.toString("ascii", 0, 4) === "RIFF" &&
+    header.toString("ascii", 8, 12) === "WEBP"
+  )
+    return "image/webp";
+  return null;
+}
 export function hashPassword(value) {
   const salt = randomBytes(16).toString("hex");
   return salt + ":" + scryptSync(value, salt, 64).toString("hex");
@@ -389,7 +404,7 @@ export function createApp({
       )`,
     ).run(pid);
   }
-  function taskRefs(p, v, tid) {
+  function taskRefs(p, v, tid, actorId) {
     if (v.recurrence && v.recurrence !== "none" && !v.due_date)
       fail(400, "Recurring tasks need a due date");
     if (
@@ -422,6 +437,17 @@ export function createApp({
         parent = db
           .prepare("SELECT parent_id FROM tasks WHERE id=?")
           .get(parent)?.parent_id;
+      }
+      if (
+        actorId &&
+        db.prepare("SELECT parent_id FROM tasks WHERE id=?").get(tid)
+          ?.parent_id !== v.parent_id
+      ) {
+        const creator = db
+          .prepare("SELECT created_by FROM tasks WHERE id=?")
+          .get(v.parent_id)?.created_by;
+        if (creator !== actorId)
+          fail(403, "Only the parent task creator can add subtasks");
       }
     }
   }
@@ -947,6 +973,29 @@ export function createApp({
       decodeProject(db.prepare("SELECT * FROM projects WHERE id=?").get(p.id)),
     );
   });
+  app.patch("/api/projects/:pid", (req, res) => {
+    const p = db
+      .prepare("SELECT * FROM projects WHERE id=?")
+      .get(req.params.pid);
+    if (!p) fail(404, "Project not found");
+    workspace(req, p.workspace_id, true, true);
+    const v = projectSchema
+      .pick({ archived: true, restricted: true, member_ids: true })
+      .partial()
+      .strict()
+      .parse(req.body);
+    transaction(db, () => {
+      if (v.archived !== undefined)
+        db.prepare("UPDATE projects SET archived=? WHERE id=?").run(
+          Number(v.archived),
+          p.id,
+        );
+      saveProjectAccess(p.id, p.workspace_id, v.restricted, v.member_ids);
+    });
+    res.json(
+      decodeProject(db.prepare("SELECT * FROM projects WHERE id=?").get(p.id)),
+    );
+  });
   app.get("/api/projects/:pid/sprints", (req, res) => {
     project(req, req.params.pid);
     res.json(
@@ -1038,7 +1087,7 @@ export function createApp({
       v = taskSchema
         .extend({ version: z.number().int().min(0) })
         .parse(req.body);
-    taskRefs(p, v, t.id);
+    taskRefs(p, v, t.id, req.user.id);
     transaction(db, () => {
       const result = db
         .prepare(
@@ -1124,9 +1173,13 @@ export function createApp({
     res.json(
       db
         .prepare(
-          "SELECT id,name,size,created_at FROM attachments WHERE task_id=? ORDER BY rowid DESC",
+          "SELECT id,name,size,created_at,substr(content,1,12) AS header FROM attachments WHERE task_id=? ORDER BY rowid DESC",
         )
-        .all(req.params.tid),
+        .all(req.params.tid)
+        .map(({ header, ...file }) => ({
+          ...file,
+          preview_type: attachmentPreviewType(header),
+        })),
     );
   });
   app.post(
@@ -1161,6 +1214,17 @@ export function createApp({
       res.status(201).json({ id: aid, name, size: req.body.length });
     },
   );
+  app.get("/api/attachments/:aid/preview", (req, res) => {
+    const file = db
+      .prepare("SELECT task_id,content FROM attachments WHERE id=?")
+      .get(req.params.aid);
+    if (!file) fail(404, "Attachment not found");
+    task(req, file.task_id);
+    const content = Buffer.from(file.content);
+    const type = attachmentPreviewType(content.subarray(0, 12));
+    if (!type) fail(415, "This attachment cannot be previewed");
+    res.type(type).send(content);
+  });
   app.get("/api/attachments/:aid", (req, res) => {
     const a = db
       .prepare("SELECT * FROM attachments WHERE id=?")

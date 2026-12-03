@@ -1,4 +1,13 @@
-# TaskOrbit 0.3.1 — inbox date rendering fix
+# TaskOrbit 0.3.2 — board and project controls
+
+- The board shows wider columns and cards with more room between them. Desktop users can move through columns, and the mobile board presents one full-width status column. Bulk edit is a square icon beside Timeline.
+- Work item details show the creator below the title and group properties in a separate panel. Raster attachments preview inline. Other files retain download access, and preview access follows the work item's permissions.
+- Only the parent task's creator can add new subtasks to it. Existing subtasks remain editable according to the project's permissions.
+- Project and saved-view menus support pointer, keyboard and touch. Pins persist in the current browser per account and workspace. Administrators can manage selected project members from the sidebar, using the existing project roles.
+- Instance administration displays server update status independently from release lookup errors and offers a retry after a lost connection. The language menu displays a flag for each supported language.
+- This update adds no database migration. Local verification covers Chromium and responsive browser layouts. Release CI verifies native packages and updater signatures before publication. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.3.1
 
 - Inbox timestamps with a UTC suffix or an explicit timezone offset keep that offset. SQLite timestamps without an offset are interpreted as UTC. Invalid or missing dates display a dash while the inbox stays usable.
 - The same formatter handles dates shown on work items, activity and sprint reports. No database changes are part of this fix.
@@ -50,7 +59,7 @@
 
 Back up your complete data volume, upgrade the server, then reload open web/PWA clients. Schema version 3 is additive and retains existing accounts, sessions, tasks and references. SMTP recovery requires private server configuration; see the [recovery guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/PASSWORD-RECOVERY.md). See the [workflow guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/WORKFLOWS.md) for import limits and recurrence/history behavior.
 
-The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.1`; `stable` advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
+The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.2`. The `stable` tag advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
 
 ## Verification limits
 

@@ -132,9 +132,7 @@ test("native connection prioritizes the form and exposes updates on demand", asy
   });
   await page.route("http://tauri.localhost/**", async (route) => {
     const source = new URL(route.request().url());
-    const response = await request.get(
-      `http://127.0.0.1:4312${source.pathname}${source.search}`,
-    );
+    const response = await request.get(source.pathname + source.search);
     await route.fulfill({ response });
   });
   await page.goto("http://tauri.localhost/");

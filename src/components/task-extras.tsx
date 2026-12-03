@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Paperclip, Download, X, Link2 } from "lucide-react";
+import { Paperclip, Download, X, Link2, FileText } from "lucide-react";
 import { api, type Task } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { messages, type Locale, type MessageKey } from "@/lib/i18n";
+import { collaborationMessages } from "@/lib/collaboration-i18n";
 import {
   Select,
   SelectTrigger,
@@ -10,7 +11,12 @@ import {
   SelectItem,
   SelectValue,
 } from "@/components/ui/select";
-type FileItem = { id: string; name: string; size: number };
+type FileItem = {
+  id: string;
+  name: string;
+  size: number;
+  preview_type: string | null;
+};
 type Link = {
   id: string;
   target_id: string;
@@ -41,6 +47,7 @@ export function TaskExtras({
     [type, setType] = useState("related"),
     [busy, setBusy] = useState(false);
   const t = (key: MessageKey) => messages[locale][key];
+  const fileText = collaborationMessages[locale];
   const selected = useRef(task.id),
     request = useRef(0);
   selected.current = task.id;
@@ -98,16 +105,61 @@ export function TaskExtras({
         <Paperclip size={17} />
         {t("attachments")}
       </h3>
-      <div className="file-list">
-        {files.map((f) => (
-          <div key={f.id}>
-            <a href={`/api/attachments/${f.id}`} download>
-              <Download size={14} />
-              {f.name} <small>{Math.ceil(f.size / 1024)} KB</small>
-            </a>
-          </div>
-        ))}
-      </div>
+      {files.length > 0 && (
+        <ul className="attachment-grid">
+          {files.map((f) => {
+            const url = `/api/attachments/${f.id}`;
+            const type =
+              f.preview_type?.split("/")[1].toUpperCase() ||
+              f.name.match(/\.([a-z0-9]{1,10})$/i)?.[1].toUpperCase() ||
+              fileText.genericAttachment;
+            return (
+              <li className="attachment-card" key={f.id}>
+                {f.preview_type && (
+                  <a
+                    className="attachment-preview"
+                    href={`${url}/preview`}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label={`${fileText.openAttachment} · ${f.name}`}
+                  >
+                    <img
+                      src={`${url}/preview`}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </a>
+                )}
+                <div className="attachment-info">
+                  {!f.preview_type && <FileText size={18} aria-hidden="true" />}
+                  <span>
+                    <bdi title={f.name}>{f.name}</bdi>
+                    <small dir="auto">
+                      {type} · {Math.ceil(f.size / 1024)} KB
+                    </small>
+                  </span>
+                  <Button
+                    asChild
+                    size="icon"
+                    variant="ghost"
+                    className="attachment-download"
+                  >
+                    <a
+                      href={url}
+                      download
+                      title={fileText.downloadAttachment}
+                      aria-label={`${fileText.downloadAttachment} · ${f.name}`}
+                    >
+                      <Download size={15} />
+                    </a>
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {writable && (
         <label className="file-upload">
           <input

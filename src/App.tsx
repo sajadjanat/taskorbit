@@ -46,6 +46,7 @@ import {
   Moon,
   ArrowUpRight,
   ChevronRight,
+  ChevronLeft,
   MoreHorizontal,
   RefreshCw,
   MessageSquare,
@@ -62,6 +63,8 @@ import {
   LockKeyhole,
   UserPlus,
   Camera,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +101,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { TaskExtras } from "@/components/task-extras";
 import {
@@ -230,6 +234,86 @@ function Logo() {
     </div>
   );
 }
+const localeFlags: Record<Locale, string> = {
+  en: "🇬🇧",
+  fa: "🇮🇷",
+  ar: "🇸🇦",
+  "zh-CN": "🇨🇳",
+};
+
+function SidebarRow({
+  name,
+  actionsLabel,
+  description,
+  active,
+  icon,
+  end,
+  onOpen,
+  children,
+}: {
+  name: string;
+  actionsLabel: string;
+  description?: string;
+  active?: boolean;
+  icon: ReactNode;
+  end?: ReactNode;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <div
+      className={`sidebar-row${active ? " active" : ""}`}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenuOpen(true);
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        ) {
+          event.preventDefault();
+          setMenuOpen(true);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="sidebar-row-link"
+        onClick={onOpen}
+        aria-current={active ? "true" : undefined}
+        aria-description={description}
+        title={name}
+      >
+        {icon}
+        <span className="sidebar-row-name">{name}</span>
+        {end && (
+          <span className="sidebar-row-icons" aria-hidden="true">
+            {end}
+          </span>
+        )}
+      </button>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="sidebar-row-options"
+            title={actionsLabel}
+            aria-label={actionsLabel}
+          >
+            <Settings size={15} aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="sidebar-row-menu">
+          {children}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
 function Avatar({
   person,
   className = "",
@@ -314,6 +398,7 @@ function AppContent({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mobileStatus, setMobileStatus] = useState("todo");
   const sidebarRef = useRef<HTMLElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
   const sidebarCloseRef = useRef<HTMLButtonElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -342,6 +427,37 @@ function AppContent({
     [wid, setWid] = useState(""),
     [projects, setProjects] = useState<Project[]>([]),
     [pid, setPid] = useState("");
+  const [pinned, setPinned] = useState<{ key: string; ids: string[] }>({
+    key: "",
+    ids: [],
+  });
+  const pinKey = user && wid ? `taskorbit.sidebar-pins.${user.id}.${wid}` : "";
+  const pins = pinned.key === pinKey ? pinned.ids : [];
+  useEffect(() => {
+    let ids: string[] = [];
+    if (pinKey) {
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(pinKey) || "[]");
+        if (Array.isArray(saved))
+          ids = saved.filter((value) => typeof value === "string");
+      } catch {
+        // Navigation remains usable if browser storage is unavailable.
+      }
+    }
+    setPinned({ key: pinKey, ids });
+  }, [pinKey]);
+  function togglePin(id: string) {
+    if (!pinKey) return;
+    const ids = pins.includes(id)
+      ? pins.filter((item) => item !== id)
+      : [...pins, id];
+    setPinned({ key: pinKey, ids });
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(ids));
+    } catch {}
+  }
+  const pinOrder = (a: { id: string }, b: { id: string }) =>
+    Number(pins.includes(b.id)) - Number(pins.includes(a.id));
   const [tasks, setTasks] = useState<Task[]>([]),
     [sprints, setSprints] = useState<Sprint[]>([]),
     [modules, setModules] = useState<Module[]>([]),
@@ -479,6 +595,8 @@ function AppContent({
         setError(t("accountExists"));
       else if (e.message === "Recurring tasks need a due date")
         setError(t("recurrenceHint"));
+      else if (e.message === "Only the parent task creator can add subtasks")
+        setError(t("creatorOnlySubtasks"));
       else
         setError(
           e.status === 0
@@ -968,12 +1086,17 @@ function AppContent({
       }
       if (kind === "project") {
         url = isNew ? `/workspaces/${wid}/projects` : `/projects/${data.id}`;
-        body = {
-          ...data,
-          archived: !!data.archived,
-          restricted: !!data.restricted,
-          locale,
-        };
+        if (data.accessOnly) {
+          method = "PATCH";
+          body = { restricted: !!data.restricted, member_ids: data.member_ids };
+        } else {
+          body = {
+            ...data,
+            archived: !!data.archived,
+            restricted: !!data.restricted,
+            locale,
+          };
+        }
       }
       if (kind === "sprint") {
         url = isNew ? `/projects/${pid}/sprints` : `/sprints/${data.id}`;
@@ -1036,7 +1159,7 @@ function AppContent({
         setWid(result.id as string);
       } else if (kind === "project") {
         await loadWorkspace();
-        setPid(result.id as string);
+        if (!data.accessOnly) setPid(result.id as string);
       } else if (kind === "user") {
         setUsers(await api<User[]>("/admin/users"));
         await loadWorkspace();
@@ -1091,6 +1214,27 @@ function AppContent({
   }
   const newTask = (overrides: Record<string, unknown> = {}) =>
     open("task", { ...blankTask, ...overrides });
+  const openProjectAccess = (entry: Project) =>
+    open("project", { ...entry, accessOnly: true }, false);
+  async function toggleProjectArchive(entry: Project) {
+    try {
+      await api(`/projects/${entry.id}`, "PATCH", {
+        archived: !entry.archived,
+      });
+      await loadWorkspace();
+    } catch (e) {
+      showError(e);
+    }
+  }
+  function scrollBoard(step: number) {
+    const board = boardRef.current;
+    const column = board?.firstElementChild;
+    if (!board || !column) return;
+    const gap = Number.parseFloat(getComputedStyle(board).columnGap);
+    const track = column.getBoundingClientRect().width + gap;
+    const direction = localeDirection(locale) === "rtl" ? -step : step;
+    board.scrollBy({ left: direction * track });
+  }
   const newSprint = () =>
     open("sprint", {
       name: "",
@@ -1225,7 +1369,15 @@ function AppContent({
   const languageControl = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t("language")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="locale-trigger"
+          aria-label={t("language")}
+        >
+          <span className="locale-flag" aria-hidden="true">
+            {localeFlags[locale]}
+          </span>
           {localeNames[locale]}
         </Button>
       </DropdownMenuTrigger>
@@ -1237,6 +1389,9 @@ function AppContent({
             dir={localeDirection(language)}
             onSelect={() => setLocale(language)}
           >
+            <span className="locale-flag" aria-hidden="true">
+              {localeFlags[language]}
+            </span>
             {localeNames[language]}
           </DropdownMenuItem>
         ))}
@@ -1539,7 +1694,13 @@ function AppContent({
         aria-modal={compact && mobile ? true : undefined}
         aria-label={t("projects")}
         onKeyDown={(event) => {
-          if (!compact || !mobile || event.defaultPrevented) return;
+          if (
+            !compact ||
+            !mobile ||
+            event.defaultPrevented ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
           if (event.key === "Escape") {
             event.preventDefault();
             setMobile(false);
@@ -1646,29 +1807,54 @@ function AppContent({
           )}
         </div>
         <nav className="project-nav">
-          {projects.map((p) => (
-            <button
+          {[...projects].sort(pinOrder).map((p) => (
+            <SidebarRow
               key={p.id}
-              className={p.id === pid ? "active" : ""}
-              aria-current={p.id === pid ? "true" : undefined}
-              onClick={() => {
+              name={p.name}
+              active={p.id === pid}
+              actionsLabel={`${t("rowActions")} · ${p.name}`}
+              description={
+                [
+                  p.restricted ? t("privateProject") : "",
+                  p.archived ? t("archived") : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              }
+              icon={
+                <span className="project-dot" style={{ background: p.color }} />
+              }
+              end={
+                <>
+                  {pins.includes(p.id) && <Pin size={12} aria-hidden="true" />}
+                  {!!p.restricted && <LockKeyhole size={13} />}
+                  {!!p.archived && <Archive size={13} />}
+                </>
+              }
+              onOpen={() => {
                 setPid(p.id);
                 setSection("tasks");
                 setMobile(false);
               }}
             >
-              <span className="project-dot" style={{ background: p.color }} />
-              <span>{p.name}</span>
-              {!!p.restricted && (
-                <span
-                  className="project-restriction"
-                  title={t("privateProject")}
-                >
-                  <LockKeyhole size={13} aria-label={t("privateProject")} />
-                </span>
+              <DropdownMenuItem onSelect={() => togglePin(p.id)}>
+                {pins.includes(p.id) ? <PinOff /> : <Pin />}
+                {t(pins.includes(p.id) ? "unpin" : "pin")}
+              </DropdownMenuItem>
+              {canManage && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => openProjectAccess(p)}>
+                    <LockKeyhole /> {t("projectAccess")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => void toggleProjectArchive(p)}
+                  >
+                    <Archive /> {t(p.archived ? "restore" : "archive")}
+                  </DropdownMenuItem>
+                </>
               )}
-              {!!p.archived && <Archive size={13} />}
-            </button>
+            </SidebarRow>
           ))}
           {!projects.length && (
             <p className="sidebar-empty">{t("projectHint")}</p>
@@ -1678,18 +1864,42 @@ function AppContent({
           <>
             <div className="sidebar-label">{t("views")}</div>
             <nav className="project-nav">
-              {views.map((v) => (
-                <button
+              {[...views].sort(pinOrder).map((v) => (
+                <SidebarRow
                   key={v.id}
-                  onClick={() => {
+                  name={v.name}
+                  actionsLabel={`${t("rowActions")} · ${v.name}`}
+                  icon={<Filter size={14} />}
+                  end={
+                    pins.includes(v.id) && <Pin size={12} aria-hidden="true" />
+                  }
+                  onOpen={() => {
                     setFilters(v.filters);
                     setSection("tasks");
                     setMobile(false);
                   }}
                 >
-                  <Filter size={14} />
-                  {v.name}
-                </button>
+                  <DropdownMenuItem onSelect={() => togglePin(v.id)}>
+                    {pins.includes(v.id) ? <PinOff /> : <Pin />}
+                    {t(pins.includes(v.id) ? "unpin" : "pin")}
+                  </DropdownMenuItem>
+                  {canManage && writable && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => {
+                        setMobile(false);
+                        setDeletion({
+                          url: `/views/${v.id}`,
+                          after: () => {
+                            if (pins.includes(v.id)) togglePin(v.id);
+                          },
+                        });
+                      }}
+                    >
+                      <Trash2 /> {t("delete")}
+                    </DropdownMenuItem>
+                  )}
+                </SidebarRow>
               ))}
             </nav>
           </>
@@ -1832,13 +2042,7 @@ function AppContent({
                   size="icon"
                   aria-label={t("projectAccess")}
                   title={t("projectAccess")}
-                  onClick={() =>
-                    open(
-                      "project",
-                      { ...project, archived: !!project.archived },
-                      false,
-                    )
-                  }
+                  onClick={() => openProjectAccess(project)}
                 >
                   <LockKeyhole size={16} />
                 </Button>
@@ -2155,34 +2359,37 @@ function AppContent({
                         }
                       />
                     </div>
-                    {writable && (
-                      <BulkActions
-                        projectId={pid}
-                        tasks={filtered}
-                        members={members}
-                        sprints={sprints}
-                        locale={locale}
-                        after={loadProject}
-                      />
-                    )}
-                    <div className="view-switch">
-                      {(
-                        [
-                          ["board", LayoutGrid],
-                          ["list", List],
-                          ["timeline", CalendarDays],
-                        ] as const
-                      ).map(([v, Icon]) => (
-                        <Button
-                          key={v}
-                          variant={mode === v ? "secondary" : "ghost"}
-                          size="sm"
-                          onClick={() => setMode(v)}
-                        >
-                          <Icon size={15} />
-                          {t(v)}
-                        </Button>
-                      ))}
+                    <div className="task-view-controls">
+                      <div className="view-switch">
+                        {(
+                          [
+                            ["board", LayoutGrid],
+                            ["list", List],
+                            ["timeline", CalendarDays],
+                          ] as const
+                        ).map(([v, Icon]) => (
+                          <Button
+                            key={v}
+                            variant={mode === v ? "secondary" : "ghost"}
+                            size="sm"
+                            aria-pressed={mode === v}
+                            onClick={() => setMode(v)}
+                          >
+                            <Icon size={15} />
+                            {t(v)}
+                          </Button>
+                        ))}
+                      </div>
+                      {writable && (
+                        <BulkActions
+                          projectId={pid}
+                          tasks={filtered}
+                          members={members}
+                          sprints={sprints}
+                          locale={locale}
+                          after={loadProject}
+                        />
+                      )}
                     </div>
                   </div>
                   <div className="mobile-filter-toggle">
@@ -2275,7 +2482,7 @@ function AppContent({
                       ) : undefined,
                     )
                   ) : mode === "board" ? (
-                    <>
+                    <div className="board-region">
                       <div
                         className="mobile-status-tabs"
                         role="tablist"
@@ -2325,7 +2532,41 @@ function AppContent({
                           </button>
                         ))}
                       </div>
-                      <div className="board">
+                      {!compact && (
+                        <div
+                          className="board-scroll-controls"
+                          role="group"
+                          aria-label={t("board")}
+                        >
+                          {[-1, 1].map((step) => {
+                            const direction =
+                              localeDirection(locale) === "rtl" ? -step : step;
+                            const Icon =
+                              direction < 0 ? ChevronLeft : ChevronRight;
+                            const label = t(
+                              step < 0 ? "previousColumns" : "nextColumns",
+                            );
+                            return (
+                              <Button
+                                key={step}
+                                size="icon"
+                                variant="outline"
+                                aria-label={label}
+                                title={label}
+                                onClick={() => scrollBoard(step)}
+                              >
+                                <Icon size={16} />
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <div
+                        ref={boardRef}
+                        className="board"
+                        tabIndex={compact ? undefined : 0}
+                        aria-label={t("board")}
+                      >
                         {statuses.map((s) => (
                           <section
                             key={s}
@@ -2384,7 +2625,7 @@ function AppContent({
                           </section>
                         ))}
                       </div>
-                    </>
+                    </div>
                   ) : mode === "list" ? (
                     <div className="table-wrap task-table">
                       <table>
@@ -2905,18 +3146,7 @@ function AppContent({
                       </Button>
                       <Button
                         variant="ghost"
-                        onClick={async () => {
-                          try {
-                            await api(`/projects/${pid}`, "PUT", {
-                              ...project,
-                              archived: !project.archived,
-                              restricted: !!project.restricted,
-                            });
-                            await loadWorkspace();
-                          } catch (e) {
-                            showError(e);
-                          }
-                        }}
+                        onClick={() => void toggleProjectArchive(project)}
                       >
                         <Archive size={16} />
                         {t(project.archived ? "restore" : "archive")}
@@ -2992,138 +3222,143 @@ function AppContent({
             <DialogTitle>
               {editor
                 ? t(
-                    editor.kind === "password"
-                      ? "changePassword"
-                      : editor.isNew
-                        ? (
-                            {
-                              task: "newTask",
-                              project: "newProject",
-                              sprint: "newSprint",
-                              module: "newModule",
-                              page: "newPage",
-                              user: "newUser",
-                              teamUser: "newUser",
-                              workspace: "newWorkspace",
-                              view: "viewSave",
-                              member: "addMember",
-                            } as const
-                          )[editor.kind]
-                        : "edit",
+                    editor.data.accessOnly
+                      ? "projectAccess"
+                      : editor.kind === "password"
+                        ? "changePassword"
+                        : editor.isNew
+                          ? (
+                              {
+                                task: "newTask",
+                                project: "newProject",
+                                sprint: "newSprint",
+                                module: "newModule",
+                                page: "newPage",
+                                user: "newUser",
+                                teamUser: "newUser",
+                                workspace: "newWorkspace",
+                                view: "viewSave",
+                                member: "addMember",
+                              } as const
+                            )[editor.kind]
+                          : "edit",
                   )
                 : ""}
             </DialogTitle>
             <DialogDescription>
-              {editor?.kind === "task"
-                ? project?.name
-                : editor?.kind === "teamUser"
-                  ? t("createTeamAccountHint")
-                  : editor?.kind === "user"
-                    ? t("passwordHint")
-                    : t("save")}
+              {editor?.data.accessOnly
+                ? String(editor.data.name)
+                : editor?.kind === "task"
+                  ? project?.name
+                  : editor?.kind === "teamUser"
+                    ? t("createTeamAccountHint")
+                    : editor?.kind === "user"
+                      ? t("passwordHint")
+                      : t("save")}
             </DialogDescription>
           </DialogHeader>
           {editor && (
             <form onSubmit={saveEditor}>
               {errorBanner}
               <div className="form-grid">
-                {editorFields(editor).map((field) => {
-                  const value = editor.data[field.key],
-                    set = (v: unknown) =>
-                      setEditor({
-                        ...editor,
-                        data: { ...editor.data, [field.key]: v },
-                      });
-                  return (
-                    <div
-                      key={field.key}
-                      className={field.wide ? "field wide" : "field"}
-                    >
-                      <Label htmlFor={"field-" + field.key}>
-                        {t(field.key)}
-                      </Label>
-                      {field.options ? (
-                        <Picker
-                          value={String(
-                            value ||
-                              (field.key === "template"
-                                ? "blank"
-                                : field.key === "recurrence"
-                                  ? "none"
-                                  : ""),
-                          )}
-                          onChange={(v) => set(v)}
-                          options={field.options}
-                          label={t(field.key)}
-                          empty={field.nullable ? t("none") : undefined}
-                        />
-                      ) : field.type === "textarea" ? (
-                        <Textarea
-                          id={"field-" + field.key}
-                          rows={field.key === "body" ? 12 : 4}
-                          value={String(value || "")}
-                          maxLength={30000}
-                          onChange={(e) => set(e.target.value)}
-                        />
-                      ) : field.type === "checkbox" ? (
-                        <div className="checkbox-field">
-                          <input
-                            id={"field-" + field.key}
-                            type="checkbox"
-                            checked={!!value}
-                            onChange={(e) => set(e.target.checked)}
+                {!editor.data.accessOnly &&
+                  editorFields(editor).map((field) => {
+                    const value = editor.data[field.key],
+                      set = (v: unknown) =>
+                        setEditor({
+                          ...editor,
+                          data: { ...editor.data, [field.key]: v },
+                        });
+                    return (
+                      <div
+                        key={field.key}
+                        className={field.wide ? "field wide" : "field"}
+                      >
+                        <Label htmlFor={"field-" + field.key}>
+                          {t(field.key)}
+                        </Label>
+                        {field.options ? (
+                          <Picker
+                            value={String(
+                              value ||
+                                (field.key === "template"
+                                  ? "blank"
+                                  : field.key === "recurrence"
+                                    ? "none"
+                                    : ""),
+                            )}
+                            onChange={(v) => set(v)}
+                            options={field.options}
+                            label={t(field.key)}
+                            empty={field.nullable ? t("none") : undefined}
                           />
-                          <span>{t(field.key)}</span>
-                        </div>
-                      ) : (
-                        <Input
-                          id={"field-" + field.key}
-                          type={field.type || "text"}
-                          value={
-                            field.key === "labels" && Array.isArray(value)
-                              ? value.join(", ")
-                              : String(value ?? "")
-                          }
-                          required={field.required}
-                          min={field.type === "number" ? 0 : undefined}
-                          max={
-                            field.type === "number"
-                              ? field.key === "capacity"
-                                ? 100000
-                                : 1000
-                              : undefined
-                          }
-                          minLength={
-                            field.type === "password" && field.required
-                              ? 12
-                              : undefined
-                          }
-                          maxLength={
-                            field.key === "identifier"
-                              ? 10
-                              : field.type === "password"
-                                ? 128
-                                : 200
-                          }
-                          dir={
-                            ["email", "identifier", "password"].includes(
-                              field.key,
-                            )
-                              ? "ltr"
-                              : undefined
-                          }
-                          onChange={(e) =>
-                            set(
+                        ) : field.type === "textarea" ? (
+                          <Textarea
+                            id={"field-" + field.key}
+                            rows={field.key === "body" ? 12 : 4}
+                            value={String(value || "")}
+                            maxLength={30000}
+                            onChange={(e) => set(e.target.value)}
+                          />
+                        ) : field.type === "checkbox" ? (
+                          <div className="checkbox-field">
+                            <input
+                              id={"field-" + field.key}
+                              type="checkbox"
+                              checked={!!value}
+                              onChange={(e) => set(e.target.checked)}
+                            />
+                            <span>{t(field.key)}</span>
+                          </div>
+                        ) : (
+                          <Input
+                            id={"field-" + field.key}
+                            type={field.type || "text"}
+                            value={
+                              field.key === "labels" && Array.isArray(value)
+                                ? value.join(", ")
+                                : String(value ?? "")
+                            }
+                            required={field.required}
+                            min={field.type === "number" ? 0 : undefined}
+                            max={
+                              field.type === "number"
+                                ? field.key === "capacity"
+                                  ? 100000
+                                  : 1000
+                                : undefined
+                            }
+                            minLength={
+                              field.type === "password" && field.required
+                                ? 12
+                                : undefined
+                            }
+                            maxLength={
                               field.key === "identifier"
-                                ? e.target.value.toUpperCase()
-                                : e.target.value,
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+                                ? 10
+                                : field.type === "password"
+                                  ? 128
+                                  : 200
+                            }
+                            dir={
+                              ["email", "identifier", "password"].includes(
+                                field.key,
+                              )
+                                ? "ltr"
+                                : undefined
+                            }
+                            onChange={(e) =>
+                              set(
+                                field.key === "identifier"
+                                  ? e.target.value.toUpperCase()
+                                  : e.target.value,
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
               {editor.kind === "project" && (
                 <fieldset className="project-access-editor">
@@ -3222,7 +3457,7 @@ function AppContent({
       >
         <DialogContent className="detail-dialog">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle className="detail-title">
               {detail && (
                 <>
                   {issueTag(detail)}
@@ -3230,8 +3465,16 @@ function AppContent({
                 </>
               )}
             </DialogTitle>
-            <DialogDescription>
-              {detail && statusBadge(detail.status)}
+            <DialogDescription className="detail-byline">
+              {detail && (
+                <>
+                  <span>
+                    <span>{t("createdBy")}</span>{" "}
+                    <bdi>{detail.created_by_name || "–"}</bdi>
+                  </span>
+                  {statusBadge(detail.status)}
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
           {detail && (
@@ -3264,7 +3507,7 @@ function AppContent({
                     {t("edit")}
                   </Button>
                 )}
-                {writable && (
+                {writable && detail.created_by === user.id && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -3279,7 +3522,8 @@ function AppContent({
                 )}
                 {canManage && writable && (
                   <Button
-                    variant="ghost"
+                    variant="destructive"
+                    className="detail-delete"
                     size="sm"
                     onClick={() =>
                       setDeletion({
@@ -3288,7 +3532,7 @@ function AppContent({
                       })
                     }
                   >
-                    {t("delete")}
+                    <Trash2 size={14} /> {t("delete")}
                   </Button>
                 )}
               </div>
@@ -3321,6 +3565,7 @@ function AppContent({
                       </button>
                     ))}
                   <TaskExtras
+                    key={detail.id}
                     revision={liveRevision}
                     task={detail}
                     tasks={tasks}
@@ -3371,36 +3616,38 @@ function AppContent({
                     </form>
                   )}
                 </div>
-                <dl className="detail-properties">
-                  {[
-                    ["priority", t(detail.priority)],
-                    ["assignee_id", taskAssignees(detail) || t("unassigned")],
-                    ["createdBy", detail.created_by_name || "–"],
-                    ["createdOn", formatDate(detail.created_at)],
-                    [
-                      "sprint_id",
-                      sprints.find((x) => x.id === detail.sprint_id)?.name ||
-                        "–",
-                    ],
-                    [
-                      "module_id",
-                      modules.find((x) => x.id === detail.module_id)?.name ||
-                        "–",
-                    ],
-                    ["due_date", formatDate(detail.due_date)],
-                    ["estimate", String(detail.estimate)],
-                    [
-                      "parent_id",
-                      tasks.find((x) => x.id === detail.parent_id)?.title ||
-                        "–",
-                    ],
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <dt>{t(k)}</dt>
-                      <dd>{v}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <section className="detail-property-panel">
+                  <h3>{t("taskProperties")}</h3>
+                  <dl className="detail-properties">
+                    {[
+                      ["priority", t(detail.priority)],
+                      ["assignee_id", taskAssignees(detail) || t("unassigned")],
+                      ["createdOn", formatDate(detail.created_at)],
+                      [
+                        "sprint_id",
+                        sprints.find((x) => x.id === detail.sprint_id)?.name ||
+                          "–",
+                      ],
+                      [
+                        "module_id",
+                        modules.find((x) => x.id === detail.module_id)?.name ||
+                          "–",
+                      ],
+                      ["due_date", formatDate(detail.due_date)],
+                      ["estimate", String(detail.estimate)],
+                      [
+                        "parent_id",
+                        tasks.find((x) => x.id === detail.parent_id)?.title ||
+                          "–",
+                      ],
+                    ].map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{t(k)}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
               </div>
               {errorBanner}
             </>
@@ -3499,7 +3746,13 @@ function AppContent({
       });
       add("parent_id", {
         options: tasks
-          .filter((x) => x.id !== e.data.id)
+          .filter(
+            (x) =>
+              x.id !== e.data.id &&
+              (x.created_by === user?.id ||
+                x.id ===
+                  tasks.find((task) => task.id === e.data.id)?.parent_id),
+          )
           .map((x) => ({
             id: x.id,
             name: `${project?.identifier}-${x.number} ${x.title}`,

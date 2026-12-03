@@ -170,7 +170,7 @@ export function mountWorkflows(
   }
   function insertTask(req, p, v, source = null) {
     const tid = randomUUID();
-    taskRefs(p, v, tid);
+    taskRefs(p, v, tid, req.user.id);
     const number = db
       .prepare(
         "UPDATE projects SET sequence=sequence+1 WHERE id=? RETURNING sequence",

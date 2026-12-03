@@ -16,6 +16,24 @@ const en = {
   removePhoto: "Remove photo",
   photoHint: "JPEG, PNG or WebP",
   photoInvalid: "Choose a readable JPEG, PNG or WebP image.",
+  rowActions: "Actions",
+  pin: "Pin to top",
+  unpin: "Unpin",
+  taskProperties: "Properties",
+  previousColumns: "Previous columns",
+  nextColumns: "Next columns",
+  openAttachment: "Open preview",
+  downloadAttachment: "Download",
+  genericAttachment: "File",
+  creatorOnlySubtasks: "Only the parent task creator can add subtasks.",
+  updateStatusUnavailable:
+    "The server update status is unavailable. Check again to reconnect.",
+  updateStale:
+    "The update can no longer be started. Check the latest release and server status again.",
+  updateForbidden:
+    "An active instance administrator session is required for server updates.",
+  updatePreflightFailed:
+    "The download or preflight check failed. The installed version is still running.",
 };
 type Keys = Record<keyof typeof en, string>;
 const fa: Keys = {
@@ -34,6 +52,23 @@ const fa: Keys = {
   removePhoto: "حذف عکس",
   photoHint: "JPEG، PNG یا WebP",
   photoInvalid: "یک تصویر سالم با فرمت JPEG، PNG یا WebP انتخاب کنید.",
+  rowActions: "گزینه‌ها",
+  pin: "سنجاق به بالا",
+  unpin: "برداشتن سنجاق",
+  taskProperties: "ویژگی‌ها",
+  previousColumns: "ستون‌های قبلی",
+  nextColumns: "ستون‌های بعدی",
+  openAttachment: "باز کردن پیش‌نمایش",
+  downloadAttachment: "دانلود",
+  genericAttachment: "فایل",
+  creatorOnlySubtasks: "فقط سازندهٔ تسک والد می‌تواند زیرکار اضافه کند.",
+  updateStatusUnavailable:
+    "وضعیت به‌روزرسان سرور در دسترس نیست. برای اتصال دوباره بررسی کن.",
+  updateStale:
+    "شروع این به‌روزرسانی ممکن نیست. آخرین نسخه و وضعیت سرور را دوباره بررسی کن.",
+  updateForbidden: "به‌روزرسانی سرور به نشست فعال مدیر سامانه نیاز دارد.",
+  updatePreflightFailed:
+    "دانلود یا بررسی اولیه شکست خورد. نسخهٔ نصب‌شده همچنان در حال اجراست.",
 };
 const ar: Keys = {
   projectAccess: "الوصول إلى المشروع",
@@ -51,6 +86,22 @@ const ar: Keys = {
   removePhoto: "إزالة الصورة",
   photoHint: "JPEG أو PNG أو WebP",
   photoInvalid: "اختر صورة صالحة بتنسيق JPEG أو PNG أو WebP.",
+  rowActions: "خيارات",
+  pin: "تثبيت في الأعلى",
+  unpin: "إلغاء التثبيت",
+  taskProperties: "الخصائص",
+  previousColumns: "الأعمدة السابقة",
+  nextColumns: "الأعمدة التالية",
+  openAttachment: "فتح المعاينة",
+  downloadAttachment: "تنزيل",
+  genericAttachment: "ملف",
+  creatorOnlySubtasks: "يمكن لمنشئ المهمة الأصلية وحده إضافة مهام فرعية.",
+  updateStatusUnavailable:
+    "حالة تحديث الخادم غير متاحة. تحقق مرة أخرى لإعادة الاتصال.",
+  updateStale: "يتعذر بدء التحديث. تحقق مجددًا من أحدث إصدار وحالة الخادم.",
+  updateForbidden: "يتطلب تحديث الخادم جلسة نشطة لمسؤول النظام.",
+  updatePreflightFailed:
+    "فشل التنزيل أو الفحص الأولي. لا يزال الإصدار المثبت يعمل.",
 };
 const zh: Keys = {
   projectAccess: "项目访问权限",
@@ -68,6 +119,20 @@ const zh: Keys = {
   removePhoto: "移除头像",
   photoHint: "JPEG、PNG 或 WebP",
   photoInvalid: "请选择可读取的 JPEG、PNG 或 WebP 图片。",
+  rowActions: "操作",
+  pin: "置顶",
+  unpin: "取消置顶",
+  taskProperties: "属性",
+  previousColumns: "前面的列",
+  nextColumns: "后面的列",
+  openAttachment: "打开预览",
+  downloadAttachment: "下载",
+  genericAttachment: "文件",
+  creatorOnlySubtasks: "只有父任务的创建者可以添加子任务。",
+  updateStatusUnavailable: "无法获取服务器更新状态。请重新检查以恢复连接。",
+  updateStale: "无法启动更新。请重新检查最新版本和服务器状态。",
+  updateForbidden: "服务器更新需要有效的实例管理员会话。",
+  updatePreflightFailed: "下载或预检失败。已安装的版本仍在运行。",
 };
 export const collaborationMessages: Record<Locale, Record<string, string>> = {
   en,
