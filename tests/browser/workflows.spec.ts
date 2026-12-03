@@ -177,8 +177,9 @@ test("board controls follow reading direction and project row actions persist", 
   };
   await openSidebar();
   const row = page.getByRole("button", { name: other.name, exact: true });
+  const options = page.getByRole("button", { name: `Actions · ${other.name}` });
   if (narrow) {
-    await page.getByRole("button", { name: `Actions · ${other.name}` }).click();
+    await options.click();
   } else {
     await row.click({ button: "right" });
     await expect(
@@ -186,8 +187,8 @@ test("board controls follow reading direction and project row actions persist", 
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).not.toBeVisible();
-    await row.focus();
-    await page.keyboard.press("Shift+F10");
+    await expect(options).toBeFocused();
+    await row.press("Shift+F10");
   }
   await page.getByRole("menuitem", { name: "Pin to top" }).click();
   await page.reload();
@@ -198,7 +199,7 @@ test("board controls follow reading direction and project row actions persist", 
   await expect(
     page.locator(".project-nav").first().locator(".sidebar-row-link").first(),
   ).toHaveText(other.name);
-  await page.getByRole("button", { name: `Actions · ${other.name}` }).click();
+  await options.click();
   await page.getByRole("menuitem", { name: "Unpin" }).click();
   await page.getByRole("button", { name: project.name, exact: true }).click();
 
