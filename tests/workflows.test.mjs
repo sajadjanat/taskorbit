@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createApp } from "../server/app.mjs";
@@ -39,12 +39,13 @@ async function fixture(t, mailer = null) {
       },
       body: raw ? body : body ? JSON.stringify(body) : undefined,
     });
-    const data = response.headers.get("content-type")?.startsWith("image/")
-      ? Buffer.from(await response.arrayBuffer())
-      : await response.json();
+    const type = response.headers.get("content-type");
+    const data = type?.startsWith("application/json")
+      ? await response.json()
+      : Buffer.from(await response.arrayBuffer());
     const cookie = response.headers.get("set-cookie");
     if (cookie) cookies.set(as, cookie.split(";")[0]);
-    return { status: response.status, data };
+    return { status: response.status, data, headers: response.headers };
   }
   async function ok(url, method = "GET", body, as = "owner") {
     const result = await req(url, method, body, as);
@@ -98,6 +99,150 @@ async function fixture(t, mailer = null) {
   };
 }
 
+test("only the parent creator can add a subtask or move one under a different parent", async (t) => {
+  const f = await fixture(t);
+  const member = await f.user("subtaskmember", "member");
+  await f.user("subtaskadmin", "admin");
+  const tasks = `/projects/${f.project.id}/tasks`;
+  const parent = await f.ok(
+    tasks,
+    "POST",
+    { title: "Member parent" },
+    "subtaskmember",
+  );
+  for (const actor of ["owner", "subtaskadmin"]) {
+    const denied = await f.req(
+      tasks,
+      "POST",
+      { title: "Unauthorized child", parent_id: parent.id },
+      actor,
+    );
+    assert.equal(denied.status, 403);
+    assert.match(denied.data.error, /parent task creator/);
+  }
+  const child = await f.ok(
+    tasks,
+    "POST",
+    { title: "Authorized child", parent_id: parent.id },
+    "subtaskmember",
+  );
+  assert.equal(child.parent_id, parent.id);
+  const childUrl = `/tasks/${child.id}`;
+  const changed = await f.ok(childUrl, "PUT", {
+    ...child,
+    title: "Existing child remains editable",
+  });
+  assert.equal(changed.parent_id, parent.id);
+  const ownerParent = await f.ok(tasks, "POST", { title: "Owner parent" });
+  assert.equal(
+    (
+      await f.req(
+        childUrl,
+        "PUT",
+        {
+          ...changed,
+          parent_id: ownerParent.id,
+        },
+        "subtaskmember",
+      )
+    ).status,
+    403,
+  );
+  const moved = await f.ok(childUrl, "PUT", {
+    ...changed,
+    parent_id: ownerParent.id,
+  });
+  assert.equal(moved.parent_id, ownerParent.id);
+
+  // Simulate older data whose creator account is missing, in this isolated fixture.
+  f.db.exec("PRAGMA foreign_keys=OFF");
+  f.db
+    .prepare("UPDATE tasks SET created_by=? WHERE id=? AND created_by=?")
+    .run("unavailable", parent.id, member.id);
+  f.db.exec("PRAGMA foreign_keys=ON");
+  assert.equal(
+    (
+      await f.req(
+        tasks,
+        "POST",
+        {
+          title: "Creator missing",
+          parent_id: parent.id,
+        },
+        "subtaskmember",
+      )
+    ).status,
+    403,
+  );
+});
+
+test("attachment previews require project access and only serve raster content inline", async (t) => {
+  const f = await fixture(t);
+  const viewer = await f.user("attachmentviewer", "viewer");
+  await f.user("excludedviewer", "viewer");
+  const projectUrl = `/projects/${f.project.id}`;
+  const task = await f.ok(projectUrl + "/tasks", "POST", {
+    title: "Attachment details",
+  });
+  const filesUrl = `/tasks/${task.id}/attachments`;
+  const image = readFileSync(
+    new URL("../public/icon-192.png", import.meta.url),
+  );
+  async function upload(name, bytes) {
+    const response = await fetch(f.base + "/api" + filesUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent(name),
+        Authorization: `Bearer ${token}`,
+      },
+      body: bytes,
+    });
+    assert.equal(response.status, 201);
+    return (await response.json()).id;
+  }
+  const token = (
+    await f.ok("/me/tokens", "POST", {
+      name: "Attachment fixture",
+      write: true,
+    })
+  ).token;
+  const imageId = await upload("board.png", image);
+  const textId = await upload(
+    "looks-like-an-image.png",
+    Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+  );
+  await f.ok(projectUrl, "PUT", {
+    ...f.project,
+    archived: false,
+    restricted: true,
+    member_ids: [viewer.id],
+  });
+  const files = await f.ok(filesUrl, "GET", undefined, "attachmentviewer");
+  assert.equal(
+    files.find((file) => file.id === imageId).preview_type,
+    "image/png",
+  );
+  assert.equal(files.find((file) => file.id === textId).preview_type, null);
+  const previewUrl = `/attachments/${imageId}/preview`;
+  const preview = await f.req(previewUrl, "GET", undefined, "attachmentviewer");
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get("content-type"), "image/png");
+  assert.deepEqual(preview.data, image);
+  assert.equal(
+    (await f.req(previewUrl, "GET", undefined, "excludedviewer")).status,
+    403,
+  );
+  assert.equal(
+    (await f.req(previewUrl, "GET", undefined, "signed-out")).status,
+    401,
+  );
+  assert.equal((await f.req(`/attachments/${textId}/preview`)).status, 415);
+  const download = await f.req(`/attachments/${textId}`);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get("content-disposition"), /^attachment/);
+});
+
 test("restricted projects gate search, tasks, joining and existing assignments", async (t) => {
   const f = await fixture(t);
   const alice = await f.user("alice", "member");
@@ -122,26 +267,22 @@ test("restricted projects gate search, tasks, joining and existing assignments",
     joined.version,
   );
   assert.equal(
-    (
-      await f.req(
-        projectUrl,
-        "PUT",
-        { ...f.project, archived: false, restricted: true },
-        "alice",
-      )
-    ).status,
+    (await f.req(projectUrl, "PATCH", { restricted: true }, "alice")).status,
     403,
   );
-  await f.ok(
+  const updated = await f.ok(
     projectUrl,
-    "PUT",
+    "PATCH",
     {
-      ...f.project,
-      archived: false,
       restricted: true,
       member_ids: [alice.id, viewer.id],
     },
     "manager",
+  );
+  assert.equal(updated.name, f.project.name);
+  assert.deepEqual(
+    updated.member_ids.toSorted(),
+    [alice.id, viewer.id].toSorted(),
   );
   assert.deepEqual(await f.ok(listUrl, "GET", undefined, "bob"), []);
   assert.deepEqual(

@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Update } from "@tauri-apps/plugin-updater";
 import { Button } from "./ui/button";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
+import { collaborationMessages } from "../lib/collaboration-i18n";
 import { messages, type Locale } from "../lib/i18n";
 import { version as webVersion } from "../../package.json";
 import { ChevronDown, Download } from "lucide-react";
@@ -28,6 +29,10 @@ type MobileUpdate = {
   body?: string;
   url: string;
 };
+function denied(error: unknown) {
+  return error instanceof ApiError && [401, 403].includes(error.status);
+}
+
 export function Updates({
   locale,
   native = false,
@@ -38,15 +43,18 @@ export function Updates({
   compact?: boolean;
 }) {
   const t = (key: keyof typeof messages.en) => messages[locale][key];
+  const copy = collaborationMessages[locale];
   const [info, setInfo] = useState<ServerInfo>(),
     [client, setClient] = useState<NativeInfo>(),
     [update, setUpdate] = useState<Update | MobileUpdate | null>(),
     [job, setJob] = useState<Job>(),
+    [statusKnown, setStatusKnown] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [checked, setChecked] = useState(false),
     [progress, setProgress] = useState(0);
-  const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const running = !native && statusKnown && job?.state === "running";
+
   async function check() {
     setBusy(true);
     setError("");
@@ -66,45 +74,68 @@ export function Updates({
               : null,
         );
       } else {
-        setInfo(await api<ServerInfo>("/admin/updates"));
-        setJob(await api<Job>("/admin/updates/status"));
+        const [release, status] = await Promise.allSettled([
+          api<ServerInfo>("/admin/updates"),
+          api<Job>("/admin/updates/status"),
+        ]);
+        if (release.status === "fulfilled") setInfo(release.value);
+        else setInfo(undefined);
+        setStatusKnown(status.status === "fulfilled");
+        if (status.status === "fulfilled") setJob(status.value);
+        if (status.status === "rejected") {
+          setError(
+            denied(status.reason)
+              ? "updateForbidden"
+              : "updateStatusUnavailable",
+          );
+        } else if (release.status === "rejected") {
+          setError(
+            denied(release.reason) ? "updateForbidden" : "updateUnavailable",
+          );
+        }
       }
       setChecked(true);
     } catch {
-      setError(t("updateUnavailable"));
+      setError("updateUnavailable");
     } finally {
       setBusy(false);
     }
   }
-  function poll() {
-    if (timer.current) clearInterval(timer.current);
-    timer.current = setInterval(async () => {
-      try {
-        const status = await api<Job>("/admin/updates/status");
-        setJob(status);
-        if (status.state !== "running") {
-          clearInterval(timer.current);
-          timer.current = undefined;
-          setBusy(false);
-          if (status.state === "complete") location.reload();
-        }
-      } catch {
-        /* Expected during server restart; keep polling instead of claiming failure. */
-      }
-    }, 2000);
-  }
   useEffect(() => {
     void check();
-    return () => {
-      if (timer.current) clearInterval(timer.current);
-    };
   }, []);
   useEffect(() => {
-    if (job?.state === "running") {
-      setBusy(true);
-      poll();
+    if (!running) return;
+    let active = true;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const status = await api<Job>("/admin/updates/status");
+        if (!active) return;
+        failures = 0;
+        setJob(status);
+        if (status.state === "complete") location.reload();
+        if (status.state !== "running") return;
+      } catch (reason) {
+        if (!active) return;
+        if (denied(reason) || ++failures >= 5) {
+          setStatusKnown(false);
+          setError(
+            denied(reason) ? "updateForbidden" : "updateStatusUnavailable",
+          );
+          return;
+        }
+      }
+      timer = setTimeout(poll, 2000);
     }
-  }, [job?.state]);
+    timer = setTimeout(poll, 2000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [running]);
+
   async function install() {
     setError("");
     setBusy(true);
@@ -121,15 +152,26 @@ export function Updates({
           });
           await invoke("restart_client");
         }
-      } else if (info) {
+      } else if (info && statusKnown) {
         const result = await api<Job>("/admin/updates", "POST", {
           version: info.release.version,
         });
         setJob(result);
-        poll();
+        setBusy(false);
       }
-    } catch {
-      setError(t("updateUnavailable"));
+    } catch (reason) {
+      if (denied(reason)) {
+        setStatusKnown(false);
+        setError("updateForbidden");
+      } else if (
+        reason instanceof ApiError &&
+        [400, 409, 422, 503].includes(reason.status)
+      ) {
+        setStatusKnown(false);
+        setError("updateStale");
+      } else {
+        setError("updateUnavailable");
+      }
       setBusy(false);
     }
   }
@@ -141,8 +183,8 @@ export function Updates({
         <b dir="ltr">{native ? client?.version : info?.current || "—"}</b>
       </p>
       <p>{t(native ? "clientUpdateHint" : "serverUpdateHint")}</p>
-      {error && <p role="alert">{error}</p>}
-      {job?.state === "running" && (
+      {error && <p role="alert">{copy[error] || t("updateUnavailable")}</p>}
+      {running && (
         <p role="status">
           {t("upgrading")} ·{" "}
           {t(
@@ -152,9 +194,13 @@ export function Updates({
           )}
         </p>
       )}
-      {job?.state === "failed" && (
+      {statusKnown && job?.state === "failed" && (
         <p role="alert">
-          {t(job.rolled_back ? "updateRolledBack" : "updateRecovery")}
+          {job.rolled_back
+            ? t("updateRolledBack")
+            : job.phase === "recovery_required"
+              ? t("updateRecovery")
+              : copy.updatePreflightFailed}
         </p>
       )}
       {available && (
@@ -167,7 +213,14 @@ export function Updates({
         {available && (
           <Button
             onClick={install}
-            disabled={busy || (!native && !info?.one_click)}
+            disabled={
+              busy ||
+              (!native &&
+                (!statusKnown ||
+                  !info?.one_click ||
+                  running ||
+                  job?.phase === "recovery_required"))
+            }
           >
             {t(
               native && update && "android" in update
@@ -176,7 +229,11 @@ export function Updates({
             )}
           </Button>
         )}
-        <Button variant="outline" disabled={busy} onClick={() => void check()}>
+        <Button
+          variant="outline"
+          disabled={busy || running}
+          onClick={() => void check()}
+        >
           {t("checkUpdates")}
         </Button>
       </div>
@@ -185,9 +242,11 @@ export function Updates({
           {t("downloading")}: {(progress / 1048576).toFixed(1)} MB
         </p>
       )}
-      {checked && !available && !error && job?.state !== "running" && (
-        <p>{t("upToDate")}</p>
-      )}
+      {checked &&
+        !available &&
+        !error &&
+        !running &&
+        job?.state !== "failed" && <p>{t("upToDate")}</p>}
       {!native && info && !info.one_click && (
         <p>
           {t("enableUpgradeService")}{" "}

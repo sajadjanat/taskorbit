@@ -72,7 +72,7 @@ export type Task = {
   recurrence: "none" | "daily" | "weekly" | "monthly";
   version: number;
   created_at: string;
-  created_by: string;
+  created_by: string | null;
   created_by_name: string | null;
 };
 export type Sprint = {

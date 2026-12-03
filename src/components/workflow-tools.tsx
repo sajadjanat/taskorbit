@@ -425,7 +425,7 @@ export function BulkActions({
     <>
       <Button
         variant="outline"
-        size="sm"
+        size="icon"
         disabled={!tasks.length}
         className="bulk-trigger"
         aria-label={t("bulkActions")}
@@ -438,7 +438,6 @@ export function BulkActions({
         }}
       >
         <ListChecks size={16} />
-        <span>{t("bulkActions")}</span>
       </Button>
       <Dialog
         open={open}

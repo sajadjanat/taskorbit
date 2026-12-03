@@ -152,6 +152,189 @@ test("project access, task creator and joining, and profile photo controls", asy
   await expect(avatar).toHaveCount(0);
 });
 
+test("board controls follow reading direction and project row actions persist", async ({
+  page,
+  request,
+}, info) => {
+  const { ws, project } = await workspace(
+    page,
+    request,
+    `${info.project.name}-board-controls`,
+  );
+  const other = await (
+    await request.post(`/api/workspaces/${ws.id}/projects`, {
+      data: { name: "Website relaunch", identifier: "WEB" },
+    })
+  ).json();
+  await request.post(`/api/projects/${project.id}/tasks`, {
+    data: { title: "Check board detail", status: "backlog" },
+  });
+  const narrow = (page.viewportSize()?.width || 1280) < 760;
+  const openSidebar = async () => {
+    if (narrow && !(await page.locator(".sidebar-close").isVisible()))
+      await page.locator(".mobile-toggle").click();
+  };
+  await openSidebar();
+  const row = page.getByRole("button", { name: other.name, exact: true });
+  if (narrow) {
+    await page.getByRole("button", { name: `Actions · ${other.name}` }).click();
+  } else {
+    await row.click({ button: "right" });
+    await expect(
+      page.getByRole("menuitem", { name: "Project access" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).not.toBeVisible();
+    await row.focus();
+    await page.keyboard.press("Shift+F10");
+  }
+  await page.getByRole("menuitem", { name: "Pin to top" }).click();
+  await page.reload();
+  await openSidebar();
+  await page.getByRole("combobox", { name: "Workspace", exact: true }).click();
+  await page.getByRole("option", { name: ws.name, exact: true }).click();
+  await openSidebar();
+  await expect(
+    page.locator(".project-nav").first().locator(".sidebar-row-link").first(),
+  ).toHaveText(other.name);
+  await page.getByRole("button", { name: `Actions · ${other.name}` }).click();
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
+  await page.getByRole("button", { name: project.name, exact: true }).click();
+
+  await page.getByRole("button", { name: "Language", exact: true }).click();
+  await expect(page.getByRole("menuitem").locator(".locale-flag")).toHaveCount(
+    4,
+  );
+  await page.getByRole("menuitem", { name: "فارسی", exact: true }).click();
+  const toolbar = page.locator(".tasks-toolbar");
+  const bulk = toolbar.locator(".bulk-trigger");
+  const timeline = toolbar.locator(".view-switch button:last-child");
+  await expect(bulk).toHaveText("");
+  await expect(bulk).toHaveAttribute("aria-label", /.+/);
+  await expect(timeline).toBeVisible();
+  const [bulkBox, timelineBox] = await Promise.all([
+    bulk.boundingBox(),
+    timeline.boundingBox(),
+  ]);
+  expect(bulkBox!.x).toBeLessThan(timelineBox!.x);
+  expect(bulkBox!.width).toBe(bulkBox!.height);
+  expect(bulkBox!.height).toBeLessThanOrEqual(timelineBox!.height);
+  if (!narrow) {
+    const board = page.locator(".board");
+    const column = board.locator(".board-column").first();
+    expect((await column.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+    await page
+      .getByRole("button", { name: "ستون‌های بعدی", exact: true })
+      .click();
+    await expect
+      .poll(() => board.evaluate((element) => element.scrollLeft))
+      .toBeLessThan(0);
+    await page
+      .getByRole("button", { name: "ستون‌های قبلی", exact: true })
+      .click();
+    await expect
+      .poll(() => board.evaluate((element) => element.scrollLeft))
+      .toBe(0);
+  }
+  if (narrow) await page.getByRole("tab", { name: /بک‌لاگ/ }).click();
+  await page.getByRole("button", { name: /Check board detail/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".detail-byline")).toContainText(
+    "Demo administrator",
+  );
+  await expect(dialog.locator(".detail-property-panel")).not.toContainText(
+    "Demo administrator",
+  );
+  await expect(dialog.locator(".detail-delete")).toBeVisible();
+  await dialog.locator(".detail-delete").click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    dialog.getByText("Check board detail", { exact: true }),
+  ).toBeVisible();
+});
+
+test("instance update status survives a release check failure and handles reconnect and recovery", async ({
+  page,
+  request,
+}, info) => {
+  await workspace(page, request, `${info.project.name}-update-recovery`);
+  let releaseAvailable = false;
+  let status: { state: string; phase?: string } = {
+    state: "running",
+    phase: "downloading",
+  };
+  let statusCode = 200;
+  let starts = 0;
+  await page.route("**/api/admin/updates", async (route) => {
+    if (route.request().method() === "POST") {
+      starts++;
+      status = { state: "running", phase: "checking_health" };
+      return route.fulfill({ status: 202, json: status });
+    }
+    return route.fulfill(
+      releaseAvailable
+        ? {
+            json: {
+              current: "0.3.0",
+              release: { version: "0.3.1" },
+              available: true,
+              one_click: true,
+            },
+          }
+        : { status: 503, json: { error: "Release check unavailable" } },
+    );
+  });
+  await page.route("**/api/admin/updates/status", (route) =>
+    route.fulfill({ status: statusCode, json: status }),
+  );
+  await nav(page, /^Instance admin$/);
+  const panel = page.locator(".update-panel");
+  const check = panel.getByRole("button", { name: "Check for updates" });
+  const install = panel.getByRole("button", { name: "Install update" });
+  await expect(panel.getByRole("status")).toContainText("Downloading image");
+  await expect(panel.getByRole("alert")).toContainText("Could not reach");
+  await expect(check).toBeDisabled();
+  statusCode = 403;
+  await expect(panel.getByRole("alert")).toContainText("administrator session");
+  await expect(check).toBeEnabled();
+
+  releaseAvailable = true;
+  statusCode = 200;
+  status = { state: "failed", phase: "failed" };
+  await check.click();
+  await expect(panel.getByRole("alert")).toContainText(
+    "installed version is still running",
+  );
+  await expect(install).toBeEnabled();
+  status = { state: "failed", phase: "recovery_required" };
+  await check.click();
+  await expect(panel.getByRole("alert")).toContainText("retained backup");
+  await expect(install).toBeDisabled();
+  expect(starts).toBe(0);
+
+  status = { state: "idle" };
+  await check.click();
+  await install.click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Verifying server health",
+  );
+  statusCode = 503;
+  await page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/admin/updates/status") &&
+      response.status() === 503,
+  );
+  await expect(panel.getByRole("status")).toBeVisible();
+  statusCode = 200;
+  status = { state: "complete", phase: "complete" };
+  await page.waitForEvent(
+    "framenavigated",
+    (frame) => frame === page.mainFrame(),
+  );
+  expect(starts).toBe(1);
+});
+
 test("team account creation, Persian filter direction and glass themes", async ({
   page,
   request,
