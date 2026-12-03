@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { api, ApiError, type Task, type User, type Sprint } from "@/lib/api";
 import type { Locale } from "@/lib/i18n";
-import { dateLocales } from "@/lib/i18n";
+import { formatDisplayDate } from "@/lib/display-date";
 import { workflowText } from "@/lib/workflow-i18n";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -53,14 +53,8 @@ const errorText = (e: unknown, t: (key: string) => string) =>
       ? "refreshConflict"
       : "serverError",
   );
-const dateText = (value: string, locale: Locale) =>
-  new Intl.DateTimeFormat(dateLocales[locale], { dateStyle: "medium" }).format(
-    new Date(
-      value.length === 10
-        ? value + "T12:00:00Z"
-        : value.replace(" ", "T") + "Z",
-    ),
-  );
+const dateText = (value: unknown, locale: Locale) =>
+  formatDisplayDate(value, locale) ?? "–";
 
 export function GlobalSearch({
   open,
@@ -211,7 +205,7 @@ type Notification = {
   kind: string;
   read: number;
   actor: string | null;
-  created_at: string;
+  created_at: string | null;
 };
 export function Inbox({
   locale,
