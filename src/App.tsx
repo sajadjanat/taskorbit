@@ -105,10 +105,10 @@ import {
   localeNames,
   resolveLocale,
   localeDirection,
-  dateLocales,
   type Locale,
   type MessageKey,
 } from "./lib/i18n";
+import { formatDisplayDate, parseDisplayDate } from "./lib/display-date";
 import {
   api,
   ApiError,
@@ -927,19 +927,7 @@ function AppContent({
       !["done", "cancelled"].includes(x.status),
   );
   const formatDate = (d: string | null) =>
-    d
-      ? new Intl.DateTimeFormat(dateLocales[locale], {
-          dateStyle: "medium",
-        }).format(
-          new Date(
-            d.includes("T")
-              ? d
-              : d.length === 10
-                ? d + "T12:00:00"
-                : d.replace(" ", "T") + "Z",
-          ),
-        )
-      : t("noDeadline");
+    formatDisplayDate(d, locale) ?? (d ? "–" : t("noDeadline"));
   const open = (
     kind: Editor["kind"],
     data: Record<string, unknown> = {},
@@ -1143,8 +1131,8 @@ function AppContent({
         {t("createdBy")} <bdi>{task.created_by_name || "–"}</bdi>
       </span>
       <span aria-hidden="true">·</span>
-      <time dateTime={task.created_at.replace(" ", "T") + "Z"}>
-        {formatDate(task.created_at)}
+      <time dateTime={parseDisplayDate(task.created_at)?.toISOString()}>
+        {formatDisplayDate(task.created_at, locale) ?? "–"}
       </time>
     </span>
   );
