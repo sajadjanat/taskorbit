@@ -448,11 +448,9 @@
   }
   .editor-dialog,
   .detail-dialog,
-  .bulk-dialog,
   .transfer-dialog,
   .report-dialog,
-  .search-dialog,
-  .inbox-dialog {
+  .search-dialog {
     width: 100% !important;
     max-width: 100% !important;
     max-height: 92dvh;
@@ -476,8 +474,7 @@
   .form-grid textarea,
   .form-grid [data-slot="select-trigger"],
   .search-dialog input,
-  .transfer-dialog input,
-  .inbox-dialog input {
+  .transfer-dialog input {
     min-height: 44px;
     font-size: 16px;
   }

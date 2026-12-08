@@ -1,9 +1,12 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
-  type FormEvent,
+  type CSSProperties,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import {
   Bell,
@@ -16,20 +19,38 @@ import {
   LoaderCircle,
   FileJson,
   Repeat2,
+  CalendarDays,
+  CircleDot,
+  CircleCheck,
+  Clock,
+  Flag,
+  MessageSquare,
+  TriangleAlert,
+  UserRound,
+  X,
 } from "lucide-react";
 import { api, ApiError, type Task, type User, type Sprint } from "@/lib/api";
-import type { Locale } from "@/lib/i18n";
+import { messages, type Locale } from "@/lib/i18n";
 import { formatDisplayDate } from "@/lib/display-date";
 import { workflowText } from "@/lib/workflow-i18n";
 import { Button } from "./ui/button";
 import type { SearchResult } from "./global-search";
-import { Label } from "./ui/label";
+import { collaborationMessages } from "@/lib/collaboration-i18n";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogTrigger,
 } from "./ui/dialog";
 
 type Navigate = (result: SearchResult) => void;
@@ -56,6 +77,14 @@ type Notification = {
   actor: string | null;
   created_at: string | null;
 };
+const notificationIcons = {
+  assigned: UserRound,
+  comment: MessageSquare,
+  completed: CircleCheck,
+  due: Clock,
+  overdue: TriangleAlert,
+};
+
 export function Inbox({
   locale,
   revision,
@@ -74,6 +103,18 @@ export function Inbox({
   const [filter, setFilter] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [anchor, setAnchor] = useState({ x: 0, y: 64 });
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => {
+      const rect = trigger.current?.getBoundingClientRect();
+      if (rect) setAnchor({ x: rect.left + rect.width / 2, y: rect.bottom });
+    };
+    position();
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  }, [open]);
   useEffect(() => {
     let active = true;
     const load = () =>
@@ -119,70 +160,103 @@ export function Inbox({
   }
   const items = data.items.filter((n) => !filter || !n.read);
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="inbox-trigger"
-        aria-label={`${t("inbox")}${data.unread ? ` (${data.unread})` : ""}`}
-        onClick={() => setOpen(true)}
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon"
+          className="inbox-trigger"
+          aria-label={`${t("inbox")}${data.unread ? ` (${data.unread})` : ""}`}
+        >
+          <Bell size={18} />
+          {data.unread > 0 && (
+            <span className="inbox-count">
+              {data.unread > 99 ? "99+" : data.unread}
+            </span>
+          )}
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="inbox-dialog"
+        showCloseButton={false}
+        style={
+          {
+            "--inbox-anchor": `${anchor.x}px`,
+            "--inbox-top": `${anchor.y + 10}px`,
+          } as CSSProperties
+        }
       >
-        <Bell size={18} />
-        {data.unread > 0 && (
-          <span className="inbox-count">
-            {data.unread > 99 ? "99+" : data.unread}
+        <DialogHeader className="inbox-header">
+          <span className="inbox-header-icon" aria-hidden="true">
+            <Bell size={21} />
           </span>
-        )}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="inbox-dialog">
-          <DialogHeader>
+          <div className="inbox-heading">
             <DialogTitle>{t("inbox")}</DialogTitle>
             <DialogDescription>{t("inboxHint")}</DialogDescription>
-          </DialogHeader>
-          <div className="workflow-actions">
-            <div className="workflow-segments">
-              <Button
-                size="sm"
-                variant={filter ? "ghost" : "secondary"}
-                onClick={() => setFilter(false)}
-              >
-                {t("all")}
-              </Button>
-              <Button
-                size="sm"
-                variant={filter ? "secondary" : "ghost"}
-                onClick={() => setFilter(true)}
-              >
-                {t("unread")} · {data.unread}
-              </Button>
-            </div>
+          </div>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={messages[locale].close}
+            >
+              <X size={17} />
+            </Button>
+          </DialogClose>
+        </DialogHeader>
+        <div className="inbox-toolbar">
+          <div className="inbox-filters">
             <Button
               size="sm"
-              variant="ghost"
-              disabled={busy || !data.unread}
-              onClick={() => void read()}
+              variant={filter ? "ghost" : "secondary"}
+              aria-pressed={!filter}
+              onClick={() => setFilter(false)}
             >
-              <CheckCheck size={15} />
-              {t("markAllRead")}
+              {t("all")}
+            </Button>
+            <Button
+              size="sm"
+              variant={filter ? "secondary" : "ghost"}
+              aria-pressed={filter}
+              onClick={() => setFilter(true)}
+            >
+              {t("unread")}
+              <span className="inbox-filter-count">{data.unread}</span>
             </Button>
           </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || !data.unread}
+            onClick={() => void read()}
+          >
+            <CheckCheck size={15} />
+            {t("markAllRead")}
+          </Button>
+        </div>
+        <div className="inbox-items">
           {error && (
             <p className="workflow-error" role="alert">
               {error}
             </p>
           )}
-          <div className="inbox-items">
-            {items.length ? (
-              items.map((n) => (
+          {items.length ? (
+            items.map((n) => {
+              const Icon =
+                notificationIcons[n.kind as keyof typeof notificationIcons] ??
+                Bell;
+              return (
                 <button
                   key={n.id}
                   className={`inbox-item ${!n.read ? "is-unread" : ""}`}
                   disabled={busy}
                   onClick={() => void read(n)}
                 >
-                  <span className="notification-dot" />
-                  <span>
+                  <span className="inbox-item-icon" aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
+                  <span className="inbox-item-text">
                     <small>
                       {t(n.kind)}
                       {n.actor ? ` · ${n.actor}` : ""}
@@ -192,21 +266,29 @@ export function Inbox({
                       {n.reference} · {dateText(n.created_at, locale)}
                     </small>
                   </span>
-                  <ArrowUpRight size={16} />
+                  <span className="inbox-item-end" aria-hidden="true">
+                    {!n.read && <span className="notification-dot" />}
+                    <ArrowUpRight className="inbox-item-arrow" size={15} />
+                  </span>
                 </button>
-              ))
-            ) : (
-              <div className="workflow-empty">
-                <Bell size={28} />
-                <p>{t("inboxEmpty")}</p>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+              );
+            })
+          ) : (
+            <div className="workflow-empty inbox-empty">
+              <span className="inbox-header-icon" aria-hidden="true">
+                <Bell size={19} />
+              </span>
+              <p>{t("inboxEmpty")}</p>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
+
+const bulkLimit = 100;
+type BulkField = "status" | "priority" | "assignee_id" | "sprint_id";
 
 export function BulkActions({
   projectId,
@@ -215,6 +297,10 @@ export function BulkActions({
   sprints,
   locale,
   after,
+  selection,
+  onSelection,
+  busy,
+  onBusy,
 }: {
   projectId: string;
   tasks: Task[];
@@ -222,193 +308,181 @@ export function BulkActions({
   sprints: Sprint[];
   locale: Locale;
   after: () => Promise<void>;
+  selection: Map<string, number> | null;
+  onSelection: Dispatch<SetStateAction<Map<string, number> | null>>;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
 }) {
   const t = workflowText(locale);
-  const [open, setOpen] = useState(false);
-  const [candidates, setCandidates] = useState<Task[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [field, setField] = useState("status");
-  const [value, setValue] = useState("todo");
-  const [busy, setBusy] = useState(false);
+  const copy = collaborationMessages[locale];
+  const closeLabel = messages[locale].close;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const toggle = (id: string) =>
-    setSelected((old) => {
-      const next = new Set(old);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const options =
-    field === "status"
-      ? statuses.map((id) => ({ id, name: t(id) }))
-      : field === "priority"
-        ? priorities.map((id) => ({ id, name: t(id) }))
-        : [
-            { id: "", name: t("unassigned") },
-            ...(field === "assignee_id"
-              ? members.filter((m) => m.active)
-              : sprints
-            ).map((v) => ({ id: v.id, name: v.name })),
-          ];
-  async function apply(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !selected.size) return;
-    setBusy(true);
+  const format = new Intl.NumberFormat(locale);
+  const count = selection?.size ?? 0;
+  const actions = [
+    {
+      field: "status",
+      icon: CircleDot,
+      options: statuses.map((id) => ({ id, name: t(id) })),
+    },
+    {
+      field: "priority",
+      icon: Flag,
+      options: priorities.map((id) => ({ id, name: t(id) })),
+    },
+    {
+      field: "assignee_id",
+      icon: UserRound,
+      options: [{ id: "", name: t("unassigned") }, ...members],
+    },
+    {
+      field: "sprint_id",
+      icon: CalendarDays,
+      options: [{ id: "", name: copy.noSprint }, ...sprints],
+    },
+  ] as const;
+
+  function toggle() {
+    setNotice("");
     setError("");
+    onSelection(selection ? null : new Map());
+    trigger.current?.focus();
+  }
+
+  async function apply(field: BulkField, value: string) {
+    if (!selection?.size || busy) return;
+    onBusy(true);
+    setError("");
+    setNotice("");
     try {
       await api(`/projects/${projectId}/tasks/bulk`, "POST", {
-        tasks: candidates
-          .filter((v) => selected.has(v.id))
-          .map(({ id, version }) => ({ id, version })),
+        tasks: [...selection].map(([id, version]) => ({ id, version })),
         changes: { [field]: value || null },
       });
-      await after();
-      setOpen(false);
-    } catch (e) {
-      setError(errorText(e, t));
+      onSelection((current) => (current === selection ? new Map() : current));
+      setNotice(t("bulkSaved"));
+      await after().catch(() => setError(t("serverError")));
+    } catch (reason) {
+      setError(errorText(reason, t));
     } finally {
-      setBusy(false);
+      onBusy(false);
     }
   }
+
+  const selectable = tasks.slice(0, bulkLimit);
+  const allSelected =
+    !!selectable.length && selectable.every((task) => selection?.has(task.id));
+  const selectLabel = allSelected
+    ? copy.clearTaskSelection
+    : tasks.length > bulkLimit
+      ? copy.selectFirstTasks
+      : t("selectAll");
   return (
     <>
       <Button
-        variant="outline"
+        ref={trigger}
+        variant={selection ? "secondary" : "outline"}
         size="icon"
-        disabled={!tasks.length}
+        disabled={busy || (!tasks.length && !selection)}
         className="bulk-trigger"
         aria-label={t("bulkActions")}
+        aria-pressed={!!selection}
         title={t("bulkActions")}
-        onClick={() => {
-          setCandidates(tasks.slice(0, 100));
-          setSelected(new Set());
-          setError("");
-          setOpen(true);
-        }}
+        onClick={toggle}
       >
-        <ListChecks size={16} />
+        <ListChecks size={16} aria-hidden="true" />
       </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(v) => {
-          if (!busy) setOpen(v);
-        }}
-      >
-        <DialogContent className="bulk-dialog">
-          <DialogHeader>
-            <DialogTitle>{t("bulkActions")}</DialogTitle>
-            <DialogDescription>{t("bulkHint")}</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={apply}>
-            <div className="workflow-actions">
-              <label className="selection-label">
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={
-                    !!candidates.length && candidates.length === selected.size
-                  }
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked
-                        ? new Set(candidates.map((v) => v.id))
-                        : new Set(),
-                    )
-                  }
-                />
-                {t("selectAll")}
-              </label>
-              <span>
-                {selected.size} {t("selected")}
-              </span>
-            </div>
-            <div className="bulk-items">
-              {candidates.map((v) => (
-                <label key={v.id} className="bulk-item">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={selected.has(v.id)}
-                    onChange={() => toggle(v.id)}
-                  />
-                  <span>
-                    <strong>{v.title}</strong>
-                    <small>
-                      {t(v.status)} · {t(v.priority)}
-                      {v.recurrence !== "none" ? ` · ${t(v.recurrence)}` : ""}
-                    </small>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <div className="workflow-form-grid">
-              <div>
-                <Label htmlFor="bulk-field">{t("changeField")}</Label>
-                <select
-                  id="bulk-field"
-                  className="workflow-select"
-                  disabled={busy}
-                  value={field}
-                  onChange={(e) => {
-                    const f = e.target.value;
-                    setField(f);
-                    setValue(
-                      f === "status"
-                        ? "todo"
-                        : f === "priority"
-                          ? "medium"
-                          : "",
-                    );
-                  }}
-                >
-                  {["status", "priority", "assignee_id", "sprint_id"].map(
-                    (f) => (
-                      <option value={f} key={f}>
-                        {t(f)}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="bulk-value">{t("newValue")}</Label>
-                <select
-                  id="bulk-value"
-                  className="workflow-select"
-                  value={value}
-                  disabled={busy}
-                  onChange={(e) => setValue(e.target.value)}
-                >
-                  {options.map((o) => (
-                    <option value={o.id} key={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+      {selection && (
+        <div
+          className="bulk-toolbar"
+          role="group"
+          aria-label={t("bulkActions")}
+          aria-busy={busy}
+        >
+          <div className="bulk-toolbar-message">
+            <span role="status">
+              {count
+                ? format.format(count) + " " + t("selected")
+                : notice || t("selectItems")}
+            </span>
             {error && (
-              <p className="workflow-error" role="alert">
+              <span className="workflow-error" role="alert">
                 {error}
-              </p>
+              </span>
             )}
-            <div className="dialog-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setOpen(false)}
-              >
-                {t("cancel")}
-              </Button>
-              <Button type="submit" disabled={busy || !selected.size}>
-                {busy && <LoaderCircle size={16} className="entry-spinner" />}
-                {t("applyChanges")} · {selected.size}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+          </div>
+          <div className="bulk-toolbar-buttons">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={selectLabel}
+              title={selectLabel}
+              disabled={busy || !selectable.length}
+              onClick={() => {
+                setNotice("");
+                setError("");
+                onSelection(
+                  allSelected
+                    ? new Map()
+                    : new Map(
+                        selectable.map((task) => [
+                          task.id,
+                          selection.get(task.id) ?? task.version,
+                        ]),
+                      ),
+                );
+              }}
+            >
+              <ListChecks size={17} aria-hidden="true" />
+            </Button>
+            {actions.map(({ field, icon: Icon, options }) => {
+              const label = t(field);
+              return (
+                <DropdownMenu key={field}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={label}
+                      title={label}
+                      disabled={!count || busy}
+                    >
+                      <Icon size={17} aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    side="top"
+                    align="center"
+                    className="bulk-action-menu"
+                  >
+                    <DropdownMenuLabel>{label}</DropdownMenuLabel>
+                    {options.map((option) => (
+                      <DropdownMenuItem
+                        key={option.id}
+                        onSelect={() => void apply(field, option.id)}
+                      >
+                        {option.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            })}
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={closeLabel}
+              title={closeLabel}
+              disabled={busy}
+              onClick={toggle}
+            >
+              <X size={17} aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
