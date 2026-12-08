@@ -67,6 +67,7 @@ export type Task = {
   module_id: string | null;
   parent_id: string | null;
   labels: string[];
+  label_colors?: Record<string, string>;
   due_date: string | null;
   estimate: number;
   recurrence: "none" | "daily" | "weekly" | "monthly";
