@@ -66,18 +66,34 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
     .locator(".header-actions")
     .getByRole("button", { name: "New work item", exact: true })
     .click();
+  await expect(dialog.locator(".task-editor-properties")).toBeVisible();
+  const moreDetails = dialog.locator(".task-editor-more");
+  await expect(moreDetails).not.toHaveAttribute("open", "");
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveAttribute(
+    "required",
+    "",
+  );
+  await expect(dialog.getByRole("button", { name: /^Due date/ })).toBeVisible();
+  await expect(dialog.getByLabel("Status", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Priority", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
   await dialog
     .getByLabel("Title", { exact: true })
     .fill("Design the onboarding flow");
   await dialog
     .getByLabel("Description", { exact: true })
     .fill("Keep the setup short and clear.\nSupport Persian and English.");
-  await dialog
-    .getByRole("button", { name: "More options", exact: true })
-    .click();
-  await dialog
-    .getByLabel("Labels (comma separated)")
-    .fill("design, onboarding");
+  await moreDetails.locator("summary").click();
+  await expect(moreDetails).toHaveAttribute("open", "");
+  await dialog.getByLabel("Label name").fill("design");
+  await dialog.getByRole("button", { name: "Add label", exact: true }).click();
+  await dialog.getByLabel("Label color: design").fill("#e64b3c");
+  await dialog.getByLabel("Label name").fill("onboarding");
+  await dialog.getByLabel("Label name").press("Enter");
   await dialog.getByLabel("Estimate (points)").fill("3");
   await dialog.getByLabel("Sprint", { exact: true }).click();
   await page.getByRole("option", { name: "Sprint 01", exact: true }).click();
@@ -86,6 +102,30 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
   await page
     .getByRole("button", { name: /Design the onboarding flow/ })
     .click();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(dialog).toHaveClass(/task-editor-dialog/);
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
+    "Design the onboarding flow",
+  );
+  await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue(
+    "Keep the setup short and clear.\nSupport Persian and English.",
+  );
+  await dialog.locator(".task-editor-more summary").click();
+  await expect(dialog.getByLabel("Estimate (points)")).toHaveValue("3");
+  await expect(dialog.getByLabel("Label color: design")).toHaveValue("#e64b3c");
+  await expect(dialog.getByLabel("Label color: onboarding")).toBeVisible();
+  await expect(dialog.getByLabel("Sprint", { exact: true })).toContainText(
+    "Sprint 01",
+  );
+  await dialog.getByLabel("Estimate (points)").fill("4");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page
+    .getByRole("button", { name: /Design the onboarding flow/ })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: /Design the onboarding flow/ }),
+  ).toBeVisible();
   await dialog.getByLabel("Add a comment").fill("Ready for review.");
   await dialog.getByRole("button", { name: "Send", exact: true }).click();
   await expect(
@@ -142,10 +182,27 @@ test("setup, project, sprint, work item, comment, language and persistence", asy
     await expect(
       page
         .locator(mobile ? ".mobile-bottom-nav" : ".main-nav")
-        .getByRole("button", { name: new RegExp(`^${taskLabel}(?:\\s\\d+)?$`) }),
+        .getByRole("button", {
+          name: new RegExp(`^${taskLabel}(?:\\s\\d+)?$`),
+        }),
     ).toBeVisible();
   }
   await page.getByRole("button", { name: "برد", exact: true }).click();
+  await page
+    .locator(".header-actions")
+    .getByRole("button", { name: "کار جدید", exact: true })
+    .click();
+  await dialog.locator(".task-editor-more summary").click();
+  await dialog.getByLabel("نام برچسب").fill("طراحی");
+  await dialog
+    .getByRole("button", { name: "افزودن برچسب", exact: true })
+    .click();
+  await expect(dialog.getByLabel("رنگ برچسب: طراحی")).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "حذف برچسب: طراحی", exact: true })
+    .click();
+  await expect(dialog.getByLabel("رنگ برچسب: طراحی")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "انصراف", exact: true }).click();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
