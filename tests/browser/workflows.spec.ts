@@ -331,25 +331,30 @@ test("quick task drafts, persistent checklist, and settings sections", async ({
   const dialog = page.getByRole("dialog");
   await expect(
     dialog.getByText("Estimate (points)", { exact: true }),
-  ).toHaveCount(0);
+  ).not.toBeVisible();
   await dialog.getByLabel("Title", { exact: true }).fill("Release preparation");
   await dialog
     .getByLabel("Description", { exact: true })
     .fill("## Release notes\n\n- [ ] Verify backup");
+  await dialog.locator(".task-editor-more summary").click();
+  await dialog.getByLabel("Label name").fill("release");
+  await dialog.getByRole("button", { name: "Add label", exact: true }).click();
+  await dialog.getByLabel("Label color: release").fill("#e64b3c");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await create.click();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
     "Release preparation",
   );
-  await dialog
-    .getByRole("button", { name: "More options", exact: true })
-    .click();
+  await dialog.locator(".task-editor-more summary").click();
+  await expect(dialog.getByLabel("Label color: release")).toHaveValue(
+    "#e64b3c",
+  );
   await expect(
     dialog.getByText("Estimate (points)", { exact: true }),
   ).toBeVisible();
   await saveCreated(page, `/projects/${project.id}/tasks`);
   await page
-    .getByRole("button", { name: /FLOW-1 Release preparation/ })
+    .getByRole("button", { name: /Release preparation.*FLOW-1/ })
     .click();
   await expect(
     dialog.getByRole("heading", { name: "Release notes" }),
@@ -515,22 +520,152 @@ test("board controls follow reading direction and project row actions persist", 
   expect(bulkBox!.x).toBeLessThan(timelineBox!.x);
   expect(bulkBox!.width).toBe(bulkBox!.height);
   expect(bulkBox!.height).toBeLessThanOrEqual(timelineBox!.height);
+  await expect(
+    page.getByRole("button", { name: "ذخیره نما", exact: true }),
+  ).toHaveCount(0);
   if (!narrow) {
     const board = page.locator(".board");
     const column = board.locator(".board-column").first();
-    expect((await column.boundingBox())!.width).toBeGreaterThanOrEqual(300);
+    const columnWidth = async () => (await column.boundingBox())!.width;
+    const baseWidth = await columnWidth();
+    const boardWidth = (await board.boundingBox())!.width;
+    expect((boardWidth - 60) / baseWidth).toBeCloseTo(3.5, 1);
+    const viewport = page.locator(".board-viewport");
+    const scrollbar = viewport.getByRole("scrollbar", { name: "پیمایش برد" });
+    const reset = viewport.getByRole("button", { name: "بازنشانی زوم برد" });
+    await expect(viewport).toHaveAttribute("data-overflow-end", "true");
+    await expect(viewport).toHaveAttribute("data-overflow-start", "false");
+    const window = viewport.locator(".board-window");
+    await expect(window).toHaveCSS("mask-image", /linear-gradient\(to left/);
+    await expect(window).toHaveCSS("--board-fade-start", "0px");
+    await expect(window).toHaveCSS("--board-fade-end", /[1-9]\d*(\.\d+)?px/);
+    await expect(scrollbar).toBeEmpty();
+    expect(
+      await scrollbar.evaluate(
+        (element) => getComputedStyle(element, "::after").content,
+      ),
+    ).toBe("none");
+    const thumbAnimation = () =>
+      scrollbar.evaluate(
+        (element) => getComputedStyle(element, "::before").animationName,
+      );
+    expect(await thumbAnimation()).toBe("board-scroll-color");
     await page
       .getByRole("button", { name: "ستون‌های بعدی", exact: true })
       .click();
     await expect
       .poll(() => board.evaluate((element) => element.scrollLeft))
       .toBeLessThan(0);
+    await expect(viewport).toHaveAttribute("data-overflow-start", "true");
     await page
       .getByRole("button", { name: "ستون‌های قبلی", exact: true })
       .click();
     await expect
+      .poll(() => board.evaluate((element) => Math.abs(element.scrollLeft)))
+      .toBeLessThanOrEqual(1);
+    const rect = (await board.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width * 0.6, rect.y + 24);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up("Control");
+    await expect.poll(columnWidth).toBeGreaterThan(baseWidth + 15);
+    await reset.click();
+    await scrollbar.press("Home");
+    await expect.poll(columnWidth).toBeCloseTo(baseWidth);
+
+    const thumb = (await scrollbar.boundingBox())!;
+    await page.mouse.move(
+      thumb.x + thumb.width / 2,
+      thumb.y + thumb.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      thumb.x + thumb.width / 2 - 60,
+      thumb.y + thumb.height / 2,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect
       .poll(() => board.evaluate((element) => element.scrollLeft))
-      .toBe(0);
+      .toBeLessThan(0);
+    await scrollbar.press("Home");
+
+    const start = viewport.getByRole("slider", {
+      name: "زوم با دستگیرهٔ ابتدای نوار",
+    });
+    const startGrip = (await start.boundingBox())!;
+    await page.mouse.move(
+      startGrip.x + startGrip.width / 2,
+      startGrip.y + startGrip.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      startGrip.x + startGrip.width / 2 - 60,
+      startGrip.y + startGrip.height / 2,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect.poll(columnWidth).toBeGreaterThan(baseWidth + 15);
+    await reset.click();
+    await scrollbar.press("Home");
+
+    const end = viewport.getByRole("slider", {
+      name: "زوم با دستگیرهٔ انتهای نوار",
+    });
+    const grip = (await end.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      grip.x + grip.width / 2 + 60,
+      grip.y + grip.height / 2,
+      { steps: 6 },
+    );
+    await page.mouse.up();
+    await expect.poll(columnWidth).toBeGreaterThan(baseWidth + 15);
+    await reset.click();
+    await scrollbar.press("End");
+    await expect(viewport).toHaveAttribute("data-overflow-end", "false");
+    await scrollbar.press("Home");
+    const formattedZoom = (value: number) =>
+      new Intl.NumberFormat("fa", {
+        style: "percent",
+        maximumFractionDigits: 0,
+      }).format(value / 100);
+    const initialZoom = await reset.innerText();
+    await end.press("Home");
+    await expect(reset).toContainText(formattedZoom(100));
+    await expect(end).toHaveAttribute("aria-valuenow", "100");
+    await expect(start).toHaveAttribute("aria-valuenow", "100");
+    expect(await columnWidth()).toBeCloseTo(baseWidth * 2.2, 0);
+    await end.press("End");
+    await expect(reset).toContainText(formattedZoom(0));
+    await expect(end).toHaveAttribute("aria-valuenow", "0");
+    await expect(start).toHaveAttribute("aria-valuenow", "0");
+    await expect.poll(async () => {
+      const thumb = await scrollbar.boundingBox();
+      const track = await viewport.locator(".board-scroll-track").boundingBox();
+      return Math.abs(thumb!.width - track!.width);
+    }).toBeLessThanOrEqual(1);
+    await expect(viewport).toHaveAttribute("data-overflow-start", "false");
+    await expect(viewport).toHaveAttribute("data-overflow-end", "false");
+    expect(await columnWidth()).toBeCloseTo(
+      Math.min(
+        baseWidth,
+        Math.max(
+          1,
+          (boardWidth -
+            ((await board.locator(".board-column").count()) - 1) * 20) /
+            (await board.locator(".board-column").count()),
+        ),
+      ),
+      0,
+    );
+    await reset.click();
+    await expect(reset).toHaveText(initialZoom);
+    await expect.poll(columnWidth).toBeCloseTo(baseWidth);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await thumbAnimation()).toBe("none");
+    await page.emulateMedia({ reducedMotion: null });
   }
   if (narrow) await page.getByRole("tab", { name: /بک‌لاگ/ }).click();
   await page.getByRole("button", { name: /Check board detail/ }).click();
@@ -713,6 +848,11 @@ test("team account creation, Persian filter direction and glass themes", async (
   await expect(status).toHaveCSS("text-align", "start");
   await status.click();
   await expect(page.getByRole("listbox")).toHaveAttribute("dir", "rtl");
+  await expect(
+    page
+      .getByRole("listbox")
+      .locator('[role="option"] > span:last-child > svg[aria-hidden="true"]'),
+  ).toHaveCount(7);
   await expect(page.getByRole("option").first()).toHaveCSS(
     "text-align",
     "start",
@@ -760,6 +900,7 @@ test("global keyboard search opens a task; recurring completion and bulk editing
   page,
   request,
 }, info) => {
+  await page.clock.setFixedTime(new Date("2026-10-15T12:00:00Z"));
   const { ws, project } = await workspace(
     page,
     request,
@@ -778,10 +919,9 @@ test("global keyboard search opens a task; recurring completion and bulk editing
   const dialog = page.getByRole("dialog");
   const taskTitle = `Weekly review ${info.project.name}`;
   await dialog.getByLabel("Title", { exact: true }).fill(taskTitle);
-  await dialog
-    .getByRole("button", { name: "More options", exact: true })
-    .click();
-  await dialog.getByLabel("Due date", { exact: true }).fill("2026-10-15");
+  await dialog.getByRole("button", { name: /^Due date/ }).click();
+  await page.locator('[data-iso="2026-10-15"]').click();
+  await dialog.locator(".task-editor-more summary").click();
   await dialog.getByLabel("Repeat", { exact: true }).click();
   await page.getByRole("option", { name: "Every week", exact: true }).click();
   await saveCreated(page, "/tasks");
@@ -807,12 +947,27 @@ test("global keyboard search opens a task; recurring completion and bulk editing
     dialog.getByRole("heading", { name: new RegExp(taskTitle + "$") }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Bulk edit", exact: true }).click();
-  await dialog.getByLabel("Select all", { exact: true }).check();
-  await dialog.getByLabel("New value", { exact: true }).selectOption("done");
-  await accessible(page);
-  await dialog.getByRole("button", { name: /Apply changes/ }).click();
   await expect(dialog).not.toBeVisible();
+  await page.getByRole("button", { name: "Bulk edit", exact: true }).click();
+  const bulkToolbar = page.getByRole("group", { name: "Bulk edit" });
+  const card = page.getByRole("checkbox", { name: new RegExp(taskTitle) });
+  await expect(
+    bulkToolbar.getByRole("button", { name: "Status", exact: true }),
+  ).toBeDisabled();
+  await card.press("Space");
+  await expect(card).toBeChecked();
+  await expect(bulkToolbar.getByRole("status")).toHaveText("1 selected");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(card).toBeChecked();
+  await bulkToolbar
+    .getByRole("button", { name: "Status", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Done", exact: true }).click();
+  await expect(bulkToolbar.getByRole("status")).toHaveText(
+    "Work items updated",
+  );
+  await bulkToolbar.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(bulkToolbar).not.toBeVisible();
   const rows = await (
     await request.get(`/api/projects/${project.id}/tasks`)
   ).json();
@@ -834,6 +989,130 @@ test("global keyboard search opens a task; recurring completion and bulk editing
   await expect(
     page.getByRole("button", { name: new RegExp(taskTitle) }),
   ).toHaveCount(2);
+});
+
+test.describe("task calendar", () => {
+  test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
+
+  test("selects, edits and clears Persian and Gregorian dates across leap days", async ({
+    page,
+    request,
+  }, info) => {
+    // At local midnight on the previous day, a date-only value must still
+    // represent the calendar date that the user selected.
+    await page.clock.setFixedTime(new Date("2025-03-20T06:30:00Z"));
+    const { project } = await workspace(
+      page,
+      request,
+      `${info.project.name}-calendar`,
+    );
+    const leap = await (
+      await request.post(`/api/projects/${project.id}/tasks`, {
+        data: {
+          title: `Leap day ${info.project.name}`,
+          status: "todo",
+          due_date: "2024-02-29",
+        },
+      })
+    ).json();
+    await nav(page, /Work items/);
+    await page
+      .locator(".header-actions")
+      .getByRole("button", { name: "New work item", exact: true })
+      .click();
+    const editor = page.locator(".task-editor-dialog");
+    const title = `Nowruz ${info.project.name}`;
+    await editor.getByLabel("Title", { exact: true }).fill(title);
+    await editor.getByRole("button", { name: "Due date", exact: true }).click();
+    const calendar = page.locator(".task-date-popover");
+    await expect(calendar).toBeVisible();
+    const leapDay = calendar.locator('[data-iso="2025-03-20"]');
+    await expect(leapDay).toHaveAttribute("aria-label", /30 Esfand 1403/);
+    await expect(leapDay).toHaveAttribute("aria-label", /20 March 2025/);
+    await calendar
+      .getByRole("button", { name: "Persian", exact: true })
+      .click();
+    await expect(leapDay).toHaveAttribute("aria-label", /30 Esfand 1403/);
+    // Crossing Nowruz with the keyboard changes both the grid month and day.
+    await leapDay.press("ArrowRight");
+    const nowruz = calendar.locator('[data-iso="2025-03-21"]');
+    await expect(nowruz).toBeFocused();
+    await expect(nowruz).toHaveAttribute("aria-label", /1 Farvardin 1404/);
+    await nowruz.press("Enter");
+    await expect(calendar).not.toBeVisible();
+    await expect(
+      editor.getByRole("button", { name: "Due date", exact: true }),
+    ).toContainText("21 March 2025");
+    await expect(
+      editor.getByRole("button", { name: "Due date", exact: true }),
+    ).toContainText("1 Farvardin 1404");
+    await saveCreated(page, "/tasks");
+    let rows = await (
+      await request.get(`/api/projects/${project.id}/tasks`)
+    ).json();
+    expect(
+      rows.find((task: { title: string }) => task.title === title).due_date,
+    ).toBe("2025-03-21");
+
+    await page.getByRole("button", { name: new RegExp(title) }).click();
+    await page
+      .locator(".detail-dialog")
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
+    await editor.getByRole("button", { name: "Due date", exact: true }).click();
+    await expect(calendar.locator('[data-iso="2025-03-21"]')).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await calendar
+      .getByRole("button", { name: "Clear date", exact: true })
+      .click();
+    await expect(
+      editor.getByRole("button", { name: "Due date", exact: true }),
+    ).toContainText("No due date");
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(editor).not.toBeVisible();
+    rows = await (
+      await request.get(`/api/projects/${project.id}/tasks`)
+    ).json();
+    expect(
+      rows.find((task: { title: string }) => task.title === title).due_date,
+    ).toBeNull();
+
+    // Existing ISO values render correctly after switching the UI to Persian.
+    await page
+      .locator(".topbar")
+      .getByRole("button", { name: "Language", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "فارسی", exact: true }).click();
+    await page
+      .getByRole("button", {
+        name: new RegExp(`Leap day ${info.project.name}`),
+      })
+      .click();
+    await page
+      .locator(".detail-dialog")
+      .getByRole("button", { name: "ویرایش", exact: true })
+      .click();
+    await editor.getByRole("button", { name: "سررسید", exact: true }).click();
+    const oldLeap = calendar.locator('[data-iso="2024-02-29"]');
+    await expect(oldLeap).toHaveAttribute("aria-label", /۱۰ اسفند ۱۴۰۲/);
+    await expect(oldLeap).toHaveAttribute("aria-label", /۲۹ فوریه/);
+    await calendar.getByRole("button", { name: "میلادی", exact: true }).click();
+    await expect(oldLeap).toHaveAttribute("aria-selected", "true");
+    await calendar
+      .getByRole("button", { name: "ماه بعد", exact: true })
+      .click();
+    await calendar.locator('[data-iso="2024-03-01"]').click();
+    await editor.getByRole("button", { name: "ذخیره", exact: true }).click();
+    await expect(editor).not.toBeVisible();
+    rows = await (
+      await request.get(`/api/projects/${project.id}/tasks`)
+    ).json();
+    expect(
+      rows.find((task: { id: string }) => task.id === leap.id).due_date,
+    ).toBe("2024-03-01");
+  });
 });
 
 test("import preview, JSON download, sprint report and inbox work in Persian without overflow", async ({
@@ -969,14 +1248,31 @@ test.describe("inbox timestamp formats", () => {
     const errors: Error[] = [];
     page.on("pageerror", (error) => errors.push(error));
     await workspace(page, request, `${info.project.name}-inbox-dates`);
-    await page.getByRole("button", { name: /^Inbox/ }).click();
+    const inboxTrigger = page.getByRole("button", { name: /^Inbox/ });
+    await inboxTrigger.click();
     const inbox = page.getByRole("dialog", { name: "Inbox" });
+    const bell = await page.locator(".inbox-trigger").boundingBox();
+    const viewport = page.viewportSize()!;
+    await expect
+      .poll(async () => {
+        const popup = await inbox.boundingBox();
+        if (!popup || !bell) return false;
+        if (viewport.width <= 760)
+          return Math.abs(popup.y + popup.height - viewport.height) < 1;
+        return (
+          popup.y > bell.y + bell.height &&
+          popup.x <= bell.x &&
+          popup.x + popup.width >= bell.x + bell.width
+        );
+      })
+      .toBe(true);
     for (const [title, , expected] of examples)
       await expect(
         inbox.getByRole("button", { name: new RegExp(title) }),
       ).toContainText(`FLOW-1 · ${expected}`);
     await page.keyboard.press("Escape");
     await expect(inbox).not.toBeVisible();
+    await expect(inboxTrigger).toBeFocused();
     await expect(page.locator(".page-header h1")).toBeVisible();
     expect(errors).toEqual([]);
   });

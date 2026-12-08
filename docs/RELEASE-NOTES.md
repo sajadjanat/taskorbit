@@ -1,4 +1,13 @@
-# TaskOrbit 0.3.5 — Workspace search, documents, and updates
+# TaskOrbit 0.3.6 — Board, task editor, and calendar
+
+- The board uses the Madar visual palette, updated light and dark surfaces, wider cards, status icons, and a horizontal navigator with adjustable zoom. Desktop keyboard, pointer, RTL and LTR navigation remain available; mobile keeps its status tabs.
+- Bulk edit selects work items directly on the board or list and offers actions in a floating toolbar. The inbox has a redesigned notification panel.
+- The task editor groups the title, description and core properties, with optional fields in More details. Drafts remain available when a new task form is closed.
+- Due dates can be selected in Persian and Gregorian calendars. Existing ISO dates remain the stored representation.
+- Task labels support individual colors. An additive database column stores label colors and defaults to empty for existing tasks. Older clients that omit colors preserve the colors of labels they retain.
+- Release CI gates publication on API, browser, container upgrade, native package, updater-signature and Android signing checks. Physical-device installation has not been verified. Windows and macOS OS code signing and macOS notarization are not configured.
+
+## Included from 0.3.5
 
 - Open workspace search with Ctrl+K on English and Persian keyboard layouts, or Command+K on macOS. Results are grouped by work item, project, sprint, and document, with arrow-key navigation.
 - Search matches Persian and Arabic letter variants, half-spaces, and Persian, Arabic, and Latin digits in references. Workspace and project access rules still apply.
@@ -78,7 +87,7 @@
 
 Back up your complete data volume, upgrade the server, then reload open web/PWA clients. Schema version 3 is additive and retains existing accounts, sessions, tasks and references. SMTP recovery requires private server configuration; see the [recovery guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/PASSWORD-RECOVERY.md). See the [workflow guide](https://github.com/sajadjanat/taskorbit/blob/main/docs/WORKFLOWS.md) for import limits and recurrence/history behavior.
 
-The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.2`. The `stable` tag advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
+The release pipeline packages Windows x64, macOS Intel/Apple Silicon, Linux x64 DEB/AppImage, Android arm64 and the web/server archive. It also builds Linux amd64/arm64 server images at `ghcr.io/sajadjanat/taskorbit:v0.3.6`. The `stable` tag advances only after all required publication checks pass. Desktop updater packages, signatures, `latest.json`, MCP bridge and checksums accompany a successful release.
 
 ## Verification limits
 

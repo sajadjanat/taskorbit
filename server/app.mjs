@@ -89,6 +89,10 @@ const taskSchema = z.object({
   module_id: id.nullable().default(null),
   parent_id: id.nullable().default(null),
   labels: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  label_colors: z
+    .record(z.string().min(1).max(40), z.string().regex(/^#[a-fA-F0-9]{6}$/))
+    .refine((colors) => Object.keys(colors).length <= 20)
+    .optional(),
   due_date: date.nullable().default(null),
   estimate: z.number().int().min(0).max(1000).default(0),
   recurrence: z.enum(["none", "daily", "weekly", "monthly"]).default("none"),
@@ -344,6 +348,7 @@ export function createApp({
   const decode = (t) => ({
     ...t,
     labels: JSON.parse(t.labels),
+    label_colors: JSON.parse(t.label_colors),
     created_by_name: taskCreator.get(t.created_by)?.name ?? null,
     assignee_ids: [
       ...new Set(
@@ -1089,11 +1094,18 @@ export function createApp({
       v = taskSchema
         .extend({ version: z.number().int().min(0) })
         .parse(req.body);
+    // Older clients omit label_colors. Preserve existing colors for labels they
+    // keep, while dropping colors for labels removed in this edit.
+    v.label_colors = Object.fromEntries(
+      Object.entries(v.label_colors ?? JSON.parse(t.label_colors)).filter(
+        ([label]) => v.labels.includes(label),
+      ),
+    );
     taskRefs(p, v, t.id, req.user.id);
     transaction(db, () => {
       const result = db
         .prepare(
-          "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,sprint_id=?,module_id=?,parent_id=?,labels=?,due_date=?,estimate=?,recurrence=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+          "UPDATE tasks SET title=?,description=?,status=?,priority=?,assignee_id=?,sprint_id=?,module_id=?,parent_id=?,labels=?,label_colors=?,due_date=?,estimate=?,recurrence=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
         )
         .run(
           v.title,
@@ -1105,6 +1117,7 @@ export function createApp({
           v.module_id,
           v.parent_id,
           JSON.stringify(v.labels),
+          JSON.stringify(v.label_colors),
           v.due_date,
           v.estimate,
           v.recurrence,

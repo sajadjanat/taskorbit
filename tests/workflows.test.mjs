@@ -477,7 +477,7 @@ test("v2 migration preserves populated work, sessions and references and can reo
   });
   // Reconstruct the exact previous schema using a disposable, populated database.
   f.db.exec(
-    "DROP INDEX task_recurrence_source; ALTER TABLE tasks DROP COLUMN recurrence_source_id; ALTER TABLE tasks DROP COLUMN recurrence; ALTER TABLE sprints DROP COLUMN capacity; DROP TABLE notifications; DROP TABLE password_resets; DROP TABLE sprint_history; PRAGMA user_version=2;",
+    "DROP INDEX task_recurrence_source; ALTER TABLE tasks DROP COLUMN label_colors; ALTER TABLE tasks DROP COLUMN recurrence_source_id; ALTER TABLE tasks DROP COLUMN recurrence; ALTER TABLE sprints DROP COLUMN capacity; DROP TABLE notifications; DROP TABLE password_resets; DROP TABLE sprint_history; PRAGMA user_version=2;",
   );
   const sessions = f.db.prepare("SELECT * FROM sessions").all();
   f.db.close();
@@ -494,6 +494,7 @@ test("v2 migration preserves populated work, sessions and references and can reo
       assert.equal(persisted.title, task.title);
       assert.equal(persisted.sprint_id, sprint.id);
       assert.equal(persisted.labels, '["keep"]');
+      assert.equal(persisted.label_colors, "{}");
       assert.equal(persisted.recurrence, "none");
       assert.equal(
         migrated
@@ -654,6 +655,90 @@ test("completion creates one calendar-safe recurring occurrence and stale edits 
   await f.ok(`/tasks/${next.id}`, "PUT", { ...next, status: "done" });
   rows = await f.ok(`/projects/${f.project.id}/tasks`);
   assert.equal(rows.length, 3);
+});
+
+test("task label colors survive legacy edits, recurrence and project export/import", async (t) => {
+  const f = await fixture(t);
+  const tasksUrl = `/projects/${f.project.id}/tasks`;
+  const oldTask = await f.ok(tasksUrl, "POST", {
+    title: "Legacy task",
+    labels: ["old"],
+  });
+  assert.deepEqual(oldTask.label_colors, {});
+  const created = await f.ok(tasksUrl, "POST", {
+    title: "Colored recurring task",
+    labels: ["design", "backend"],
+    label_colors: { design: "#fabc12", backend: "#123456", stray: "#ffffff" },
+    recurrence: "weekly",
+    due_date: "2026-12-01",
+  });
+  assert.deepEqual(created.label_colors, {
+    design: "#fabc12",
+    backend: "#123456",
+  });
+  assert.equal(
+    (
+      await f.req(`/tasks/${created.id}`, "PUT", {
+        ...created,
+        label_colors: { design: "url(javascript:bad)" },
+      })
+    ).status,
+    400,
+  );
+  const edited = await f.ok(`/tasks/${created.id}`, "PUT", {
+    ...created,
+    label_colors: { design: "#abcdef", backend: "#654321" },
+  });
+  const { label_colors: omitted, ...legacyPayload } = edited;
+  const legacyEdit = await f.ok(`/tasks/${created.id}`, "PUT", {
+    ...legacyPayload,
+    labels: ["design"],
+    status: "done",
+  });
+  assert.deepEqual(legacyEdit.label_colors, { design: "#abcdef" });
+  assert.equal(
+    (
+      await f.req(`/tasks/${created.id}`, "PUT", {
+        ...edited,
+        label_colors: { design: "#000000" },
+      })
+    ).status,
+    409,
+  );
+  const rows = await f.ok(tasksUrl);
+  assert.deepEqual(
+    rows.find((row) => row.recurrence_source_id === created.id).label_colors,
+    { design: "#abcdef" },
+  );
+  await f.ok(`/projects/${f.project.id}/tasks/bulk`, "POST", {
+    tasks: [{ id: created.id, version: legacyEdit.version }],
+    changes: { priority: "high" },
+  });
+  assert.deepEqual((await f.ok(`/tasks/${created.id}`)).label_colors, {
+    design: "#abcdef",
+  });
+  const exported = await f.ok(`/projects/${f.project.id}/export`);
+  await f.ok(`/projects/${f.project.id}/import`, "POST", {
+    format: "json",
+    content: JSON.stringify(exported),
+  });
+  const imported = (await f.ok(tasksUrl)).filter(
+    (row) => row.title === "Colored recurring task" && row.id !== created.id,
+  );
+  assert.ok(imported.length >= 2);
+  assert.ok(imported.every((row) => row.label_colors.design === "#abcdef"));
+  for (const task of exported.tasks) delete task.label_colors;
+  await f.ok(`/projects/${f.project.id}/import`, "POST", {
+    format: "json",
+    content: JSON.stringify(exported),
+  });
+  assert.ok(
+    (await f.ok(tasksUrl)).some(
+      (row) =>
+        row.title === "Colored recurring task" &&
+        !Object.keys(row.label_colors).length,
+    ),
+  );
 });
 
 test("bulk edits enforce roles, project boundaries and all-or-nothing optimistic locking", async (t) => {

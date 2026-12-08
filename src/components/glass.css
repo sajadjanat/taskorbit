@@ -1,18 +1,16 @@
 :root {
-  --glass-surface: rgba(255, 255, 255, 0.76);
-  --glass-navigation: rgba(245, 242, 235, 0.78);
-  --glass-floating: rgba(255, 255, 255, 0.94);
-  --glass-edge: rgba(255, 255, 255, 0.88);
-  --glass-shadow: 0 8px 28px rgba(73, 49, 21, 0.055);
-  --glass-glow: rgba(207, 156, 72, 0.14);
+  --glass-surface: color-mix(in srgb, var(--card) 92%, transparent);
+  --glass-navigation: color-mix(in srgb, var(--sidebar) 90%, transparent);
+  --glass-floating: rgb(255 255 255 / 0.94);
+  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass-shadow: 0 8px 24px rgb(8 18 28 / 0.12);
+  --glass-glow: color-mix(in srgb, var(--brand) 14%, transparent);
 }
 .dark {
-  --glass-surface: rgba(38, 35, 31, 0.76);
-  --glass-navigation: rgba(29, 27, 24, 0.82);
-  --glass-floating: rgba(38, 35, 31, 0.96);
-  --glass-edge: rgba(255, 236, 201, 0.065);
-  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
-  --glass-glow: rgba(199, 146, 65, 0.1);
+  --glass-floating: rgb(8 18 28 / 0.9);
+  --glass-edge: rgb(155 180 197 / 0.16);
+  --glass-shadow: 0 8px 24px rgb(0 0 0 / 0.23);
+  --glass-glow: color-mix(in srgb, var(--brand) 9%, transparent);
 }
 body {
   background-image:
@@ -23,8 +21,8 @@ body {
 .sidebar,
 .topbar {
   background: var(--glass-navigation);
-  -webkit-backdrop-filter: blur(22px) saturate(130%);
-  backdrop-filter: blur(22px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
 }
 .panel,
 .table-wrap,
@@ -48,7 +46,7 @@ body {
 .table-wrap,
 .entry-card,
 [data-slot="card"] {
-  border-radius: 14px;
+  border-radius: var(--corner-lg);
 }
 .task-card {
   border-radius: 10px;

@@ -254,7 +254,9 @@ test("cold SQLite backup restores data; altered backup is rejected before deleti
     const root = path.join(dir, "updates"),
       file = path.join(data, "taskorbit.sqlite");
     let db = new DatabaseSync(file);
-    db.exec("CREATE TABLE items(value TEXT);INSERT INTO items VALUES('kept')");
+    db.exec(
+      "CREATE TABLE items(value TEXT, label_colors TEXT);INSERT INTO items VALUES('kept', '{\"design\":\"#abcdef\"}')",
+    );
     db.close();
     const storage = upgradeStorage({
       root,
@@ -270,6 +272,10 @@ test("cold SQLite backup restores data; altered backup is rejected before deleti
     await storage.restore(job);
     db = new DatabaseSync(file);
     assert.equal(db.prepare("SELECT value FROM items").get().value, "kept");
+    assert.equal(
+      db.prepare("SELECT label_colors FROM items").get().label_colors,
+      '{"design":"#abcdef"}',
+    );
     db.close();
     fs.appendFileSync(
       path.join(root, "backups", job.id, "taskorbit.sqlite"),

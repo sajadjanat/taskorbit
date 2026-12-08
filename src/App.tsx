@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -11,6 +12,13 @@ import { Direction } from "radix-ui";
 import { version as appVersion } from "../package.json";
 import { Updates, WebUpdateNotice } from "./components/updates";
 import { EntryShell } from "./components/entry-shell";
+import { BoardViewport } from "./components/board-viewport";
+import { TaskDatePicker } from "./components/task-date-picker";
+import {
+  TaskLabelBadge,
+  TaskLabelsEditor,
+  taskLabelTitle,
+} from "./components/task-labels-editor";
 import { PasswordRecovery } from "./components/password-recovery";
 import {
   Inbox,
@@ -45,7 +53,7 @@ import {
   Moon,
   ArrowUpRight,
   ChevronRight,
-  ChevronLeft,
+  Check,
   MoreHorizontal,
   RefreshCw,
   MessageSquare,
@@ -64,6 +72,16 @@ import {
   Camera,
   Pin,
   PinOff,
+  Circle,
+  CircleDot,
+  CircleCheck,
+  CircleX,
+  ChevronDown,
+  FileText,
+  Flag,
+  ListTodo,
+  UserRound,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,6 +98,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -162,9 +181,38 @@ type Editor = {
   data: Record<string, unknown>;
   isNew: boolean;
 };
-type Option = { id: string; name: string };
+type Option = { id: string; name: string; icon?: LucideIcon };
+type EditorField = {
+  key: string;
+  type?: string;
+  required?: boolean;
+  wide?: boolean;
+  nullable?: boolean;
+  options?: Option[];
+};
 const statuses = ["backlog", "todo", "doing", "review", "done", "cancelled"],
   priorities = ["urgent", "high", "medium", "low", "none"];
+const statusIcons: Record<string, LucideIcon> = {
+  backlog: Circle,
+  todo: ListTodo,
+  doing: Clock,
+  review: Eye,
+  done: CircleCheck,
+  cancelled: CircleX,
+};
+const taskFieldIcons: Record<string, LucideIcon> = {
+  description: FileText,
+  status: CircleDot,
+  priority: Flag,
+  assignee_id: UserRound,
+  due_date: CalendarDays,
+  sprint_id: Orbit,
+  module_id: Layers,
+  parent_id: ListTodo,
+  recurrence: RefreshCw,
+  estimate: Clock,
+  labels: Filter,
+};
 const blankFilters: Filters = {
   q: "",
   status: "",
@@ -189,6 +237,7 @@ const blankTask = {
   module_id: null,
   parent_id: null,
   labels: [],
+  label_colors: {},
   due_date: null,
   estimate: 0,
   recurrence: "none",
@@ -199,12 +248,14 @@ function Picker({
   options,
   label,
   empty,
+  emptyIcon: EmptyIcon,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: Option[];
   label: string;
   empty?: string;
+  emptyIcon?: LucideIcon;
 }) {
   return (
     <Select
@@ -215,10 +266,16 @@ function Picker({
         <SelectValue placeholder={label} />
       </SelectTrigger>
       <SelectContent>
-        {empty && <SelectItem value="__none">{empty}</SelectItem>}
-        {options.map((o) => (
-          <SelectItem key={o.id} value={o.id}>
-            {o.name}
+        {empty && (
+          <SelectItem value="__none">
+            {EmptyIcon && <EmptyIcon aria-hidden="true" />}
+            {empty}
+          </SelectItem>
+        )}
+        {options.map(({ id, name, icon: Icon }) => (
+          <SelectItem key={id} value={id}>
+            {Icon && <Icon aria-hidden="true" />}
+            {name}
           </SelectItem>
         ))}
       </SelectContent>
@@ -410,7 +467,6 @@ function AppContent({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mobileStatus, setMobileStatus] = useState("todo");
   const sidebarRef = useRef<HTMLElement>(null);
-  const boardRef = useRef<HTMLDivElement>(null);
   const sidebarCloseRef = useRef<HTMLButtonElement>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -494,6 +550,15 @@ function AppContent({
     [detail, setDetail] = useState<Task | null>(null),
     [comments, setComments] = useState<Comment[]>([]),
     [comment, setComment] = useState("");
+  const [bulkSelection, setBulkSelection] = useState<Map<
+    string,
+    number
+  > | null>(null);
+  const [taskTitleInvalid, setTaskTitleInvalid] = useState(false);
+  useEffect(() => {
+    if (!editor) setTaskTitleInvalid(false);
+  }, [editor]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [serverUrl, setServerUrl] = useState(
       localStorage.getItem("taskorbit.server") || "",
     ),
@@ -559,6 +624,20 @@ function AppContent({
         member.role === "admin" ||
         project.member_ids.includes(member.id)),
   );
+  useEffect(() => {
+    setBulkSelection(null);
+  }, [pid, section, filters, writable]);
+
+  function toggleTaskSelection(task: Task) {
+    if (bulkBusy) return;
+    setBulkSelection((current) => {
+      if (!current) return current;
+      const selected = new Map(current);
+      if (selected.has(task.id)) selected.delete(task.id);
+      else if (selected.size < 100) selected.set(task.id, task.version);
+      return selected;
+    });
+  }
   useEffect(() => {
     const query = matchMedia("(max-width: 760px)");
     const update = () => {
@@ -1048,18 +1127,31 @@ function AppContent({
       setBusy(false);
     }
   }
-  const filtered = tasks.filter(
-    (task) =>
-      (!filters.q ||
-        `${task.title} ${task.description} ${project?.identifier}-${task.number} ${task.labels.join(" ")}`
-          .toLowerCase()
-          .includes(filters.q.toLowerCase())) &&
-      (!filters.status || task.status === filters.status) &&
-      (!filters.priority || task.priority === filters.priority) &&
-      (!filters.assignee_id ||
-        task.assignee_ids.includes(filters.assignee_id)) &&
-      (!filters.sprint_id || task.sprint_id === filters.sprint_id),
+  const projectIdentifier = project?.identifier;
+  const filtered = useMemo(
+    () =>
+      tasks.filter(
+        (task) =>
+          (!filters.q ||
+            `${task.title} ${task.description} ${projectIdentifier}-${task.number} ${task.labels.join(" ")}`
+              .toLowerCase()
+              .includes(filters.q.toLowerCase())) &&
+          (!filters.status || task.status === filters.status) &&
+          (!filters.priority || task.priority === filters.priority) &&
+          (!filters.assignee_id ||
+            task.assignee_ids.includes(filters.assignee_id)) &&
+          (!filters.sprint_id || task.sprint_id === filters.sprint_id),
+      ),
+    [filters, tasks, projectIdentifier],
   );
+  useEffect(() => {
+    setBulkSelection((current) => {
+      if (!current?.size) return current;
+      const visible = new Set(filtered.map((task) => task.id));
+      const updated = [...current].filter(([id]) => visible.has(id));
+      return updated.length === current.size ? current : new Map(updated);
+    });
+  }, [filtered]);
   const complete = tasks.filter((x) => x.status === "done").length,
     percent = tasks.length ? Math.round((complete / tasks.length) * 100) : 0,
     activeSprint = sprints.find((s) => s.status === "active");
@@ -1086,6 +1178,11 @@ function AppContent({
   async function saveEditor(e: FormEvent) {
     e.preventDefault();
     if (!editor || busy) return;
+    if (editor.kind === "task" && !String(editor.data.title || "").trim()) {
+      setTaskTitleInvalid(true);
+      document.getElementById("field-title")?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     const { kind, data, isNew } = editor;
@@ -1289,15 +1386,6 @@ function AppContent({
       showError(e);
     }
   }
-  function scrollBoard(step: number) {
-    const board = boardRef.current;
-    const column = board?.firstElementChild;
-    if (!board || !column) return;
-    const gap = Number.parseFloat(getComputedStyle(board).columnGap);
-    const track = column.getBoundingClientRect().width + gap;
-    const direction = localeDirection(locale) === "rtl" ? -step : step;
-    board.scrollBy({ left: direction * track });
-  }
   const newSprint = () =>
     open("sprint", {
       name: "",
@@ -1353,33 +1441,55 @@ function AppContent({
       {t(status)}
     </Badge>
   );
+  const selectingTasks =
+    bulkSelection !== null && section === "tasks" && writable;
+  const selectionControl = (task: Task) =>
+    selectingTasks
+      ? {
+          role: "checkbox",
+          "aria-checked": bulkSelection?.has(task.id) ?? false,
+          disabled:
+            bulkBusy ||
+            (bulkSelection?.size === 100 && !bulkSelection.has(task.id)),
+          onClick: () => toggleTaskSelection(task),
+        }
+      : {
+          onClick: () => {
+            setDetail(task);
+            setError("");
+          },
+        };
+  const selectionMark = (task: Task) =>
+    selectingTasks && (
+      <span className="task-selection-mark" aria-hidden="true">
+        {bulkSelection?.has(task.id) && <Check size={13} strokeWidth={2.5} />}
+      </span>
+    );
   const taskCard = (task: Task) => {
     const checks = taskChecklist(task.description);
     const checklistCount = new Intl.NumberFormat(locale);
     return (
       <article
         key={task.id}
-        className="task-card"
-        draggable={writable}
+        className={`task-card${selectingTasks ? " is-selectable" : ""}`}
+        data-selected={selectingTasks && bulkSelection?.has(task.id)}
+        draggable={writable && !selectingTasks}
         onDragStart={(e) => e.dataTransfer.setData("text/taskorbit", task.id)}
       >
-        <button
-          className="task-open"
-          onClick={() => {
-            setDetail(task);
-            setError("");
-          }}
-        >
-          {issueTag(task)}
+        <button className="task-open" {...selectionControl(task)}>
+          {selectionMark(task)}
           <h3>{task.title}</h3>
+          {issueTag(task)}
         </button>
         {taskByline(task)}
         {task.labels.length > 0 && (
           <div className="labels">
-            {task.labels.map((l) => (
-              <Badge key={l} variant="secondary">
-                {l}
-              </Badge>
+            {task.labels.map((l, index) => (
+              <TaskLabelBadge
+                key={`${l}-${index}`}
+                name={l}
+                color={task.label_colors?.[l]}
+              />
             ))}
           </div>
         )}
@@ -2358,10 +2468,12 @@ function AppContent({
                       </div>
                       {activeSprint ? (
                         <div className="sprint-summary">
-                          <Badge>{t("active")}</Badge>
+                          <Badge className="sprint-active-badge">
+                            {t("active")}
+                          </Badge>
                           <h3>{activeSprint.name}</h3>
                           <p>{activeSprint.goal}</p>
-                          <span>
+                          <span className="sprint-dates">
                             {formatDate(activeSprint.start_date)} —{" "}
                             {formatDate(activeSprint.end_date)}
                           </span>
@@ -2489,10 +2601,14 @@ function AppContent({
                         <BulkActions
                           projectId={pid}
                           tasks={filtered}
-                          members={members}
+                          members={assignableMembers}
                           sprints={sprints}
                           locale={locale}
                           after={loadProject}
+                          selection={bulkSelection}
+                          onSelection={setBulkSelection}
+                          busy={bulkBusy}
+                          onBusy={setBulkBusy}
                         />
                       )}
                     </div>
@@ -2530,9 +2646,13 @@ function AppContent({
                     <Picker
                       value={filters.status}
                       onChange={(v) => setFilters({ ...filters, status: v })}
-                      options={optionList(statuses)}
+                      options={optionList(statuses).map((option) => ({
+                        ...option,
+                        icon: statusIcons[option.id],
+                      }))}
                       label={t("status")}
                       empty={t("status") + ": " + t("all")}
+                      emptyIcon={List}
                     />
                     <Picker
                       value={filters.priority}
@@ -2557,15 +2677,6 @@ function AppContent({
                       label={t("sprint_id")}
                       empty={t("sprint_id") + ": " + t("all")}
                     />
-                    {writable && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => open("view", { name: "", filters })}
-                      >
-                        {t("viewSave")}
-                      </Button>
-                    )}
                     {Object.values(filters).some(Boolean) && (
                       <Button
                         variant="ghost"
@@ -2637,40 +2748,11 @@ function AppContent({
                           </button>
                         ))}
                       </div>
-                      {!compact && (
-                        <div
-                          className="board-scroll-controls"
-                          role="group"
-                          aria-label={t("board")}
-                        >
-                          {[-1, 1].map((step) => {
-                            const direction =
-                              localeDirection(locale) === "rtl" ? -step : step;
-                            const Icon =
-                              direction < 0 ? ChevronLeft : ChevronRight;
-                            const label = t(
-                              step < 0 ? "previousColumns" : "nextColumns",
-                            );
-                            return (
-                              <Button
-                                key={step}
-                                size="icon"
-                                variant="outline"
-                                aria-label={label}
-                                title={label}
-                                onClick={() => scrollBoard(step)}
-                              >
-                                <Icon size={16} />
-                              </Button>
-                            );
-                          })}
-                        </div>
-                      )}
-                      <div
-                        ref={boardRef}
-                        className="board"
-                        tabIndex={compact ? undefined : 0}
-                        aria-label={t("board")}
+                      <BoardViewport
+                        key={pid}
+                        columnCount={statuses.length}
+                        compact={compact}
+                        locale={locale}
                       >
                         {statuses.map((s) => (
                           <section
@@ -2683,10 +2765,12 @@ function AppContent({
                             }
                             tabIndex={compact ? 0 : undefined}
                             onDragOver={(e) => {
-                              if (writable) e.preventDefault();
+                              if (writable && !selectingTasks)
+                                e.preventDefault();
                             }}
                             onDrop={(e) => {
                               e.preventDefault();
+                              if (!writable || selectingTasks) return;
                               const item = tasks.find(
                                 (x) =>
                                   x.id ===
@@ -2729,7 +2813,7 @@ function AppContent({
                             </div>
                           </section>
                         ))}
-                      </div>
+                      </BoardViewport>
                     </div>
                   ) : mode === "list" ? (
                     <div className="table-wrap task-table">
@@ -2746,13 +2830,19 @@ function AppContent({
                         </thead>
                         <tbody>
                           {filtered.map((task) => (
-                            <tr key={task.id}>
+                            <tr
+                              key={task.id}
+                              data-selected={
+                                selectingTasks && bulkSelection?.has(task.id)
+                              }
+                            >
                               <td>{issueTag(task)}</td>
                               <td className="task-title-cell">
                                 <button
                                   className="title-link"
-                                  onClick={() => setDetail(task)}
+                                  {...selectionControl(task)}
                                 >
+                                  {selectionMark(task)}
                                   {task.title}
                                 </button>
                                 {taskByline(task)}
@@ -3384,13 +3474,14 @@ function AppContent({
         }}
       >
         <DialogContent
-          className={
-            editor?.kind === "page"
-              ? "editor-dialog document-editor-dialog"
-              : "editor-dialog"
-          }
+          className={`editor-dialog${editor?.kind === "page" ? " document-editor-dialog" : ""}${editor?.kind === "task" ? " task-editor-dialog" : ""}`}
+          showCloseButton={editor?.kind !== "task"}
         >
-          <DialogHeader>
+          <DialogHeader
+            className={
+              editor?.kind === "task" ? "task-editor-header" : undefined
+            }
+          >
             <DialogTitle>
               {editor
                 ? t(
@@ -3430,164 +3521,106 @@ function AppContent({
             </DialogDescription>
           </DialogHeader>
           {editor && (
-            <form onSubmit={saveEditor}>
+            <form
+              onSubmit={saveEditor}
+              className={
+                editor.kind === "task" ? "task-editor-form" : undefined
+              }
+              onInvalidCapture={(event) => {
+                if (editor.kind !== "task") return;
+                const details = (event.target as HTMLElement).closest(
+                  "details",
+                );
+                if (details) details.open = true;
+              }}
+            >
               {errorBanner}
-              {editor.kind === "task" && editor.isNew && (
-                <div className="quick-task-options">
-                  {restoredDraft && (
-                    <div className="draft-status">
-                      <span role="status">{copy.draft}</span>
-                      <KitButton
-                        variant="Secondary"
-                        size="sm"
-                        onClick={() => {
-                          taskDrafts.current.delete(taskDraftKey.current);
-                          setRestoredDraft(false);
-                          setAllTaskFields(false);
-                          setEditor({
-                            ...editor,
-                            data: {
-                              ...blankTask,
-                              status: editor.data.status,
-                              parent_id: editor.data.parent_id,
-                            },
-                          });
-                        }}
-                      >
-                        {copy.discard}
-                      </KitButton>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="form-grid">
-                {!editor.data.accessOnly &&
-                  editorFields(editor)
-                    .filter(
-                      (field) =>
-                        editor.kind !== "task" ||
-                        !editor.isNew ||
-                        allTaskFields ||
-                        ["title", "assignee_id", "description"].includes(
-                          field.key,
-                        ),
-                    )
-                    .map((field) => {
-                      const value = editor.data[field.key];
-                      const set = (v: unknown) => {
-                        const data = { ...editor.data, [field.key]: v };
-                        if (editor.kind === "task" && editor.isNew)
-                          taskDrafts.current.set(taskDraftKey.current, data);
-                        setEditor({ ...editor, data });
-                      };
-                      if (editor.kind === "page" && field.key === "body") {
-                        return (
-                          <div key={field.key} className="field wide">
-                            <DocumentEditor
-                              locale={locale}
-                              label={t("body")}
-                              value={String(value ?? "")}
-                              onChange={set}
-                            />
-                          </div>
-                        );
-                      }
-                      return (
-                        <div
-                          key={field.key}
-                          className={field.wide ? "field wide" : "field"}
-                        >
-                          <Label htmlFor={"field-" + field.key}>
-                            {t(field.key)}
-                          </Label>
-                          {field.options ? (
-                            <Picker
-                              value={String(
-                                value ||
-                                  (field.key === "template"
-                                    ? "blank"
-                                    : field.key === "recurrence"
-                                      ? "none"
-                                      : ""),
-                              )}
-                              onChange={(v) => set(v)}
-                              options={field.options}
-                              label={t(field.key)}
-                              empty={field.nullable ? t("none") : undefined}
-                            />
-                          ) : field.type === "textarea" ? (
-                            <Textarea
-                              id={"field-" + field.key}
-                              aria-describedby={
-                                editor.kind === "task"
-                                  ? "task-description-hint"
-                                  : undefined
-                              }
-                              rows={4}
-                              value={String(value || "")}
-                              maxLength={30000}
-                              onChange={(e) => set(e.target.value)}
-                            />
-                          ) : field.type === "checkbox" ? (
-                            <div className="checkbox-field">
-                              <input
-                                id={"field-" + field.key}
-                                type="checkbox"
-                                checked={!!value}
-                                onChange={(e) => set(e.target.checked)}
-                              />
-                              <span>{t(field.key)}</span>
+              {editor.kind === "task" ? (
+                (() => {
+                  const fields = editorFields(editor);
+                  const field = (key: string) =>
+                    renderEditorField(
+                      fields.find((item) => item.key === key)!,
+                      true,
+                    );
+                  return (
+                    <div className="task-editor-body">
+                      {editor.kind === "task" && editor.isNew && (
+                        <div className="quick-task-options">
+                          {restoredDraft && (
+                            <div className="draft-status">
+                              <span role="status">{copy.draft}</span>
+                              <KitButton
+                                variant="Secondary"
+                                size="sm"
+                                onClick={() => {
+                                  taskDrafts.current.delete(
+                                    taskDraftKey.current,
+                                  );
+                                  setRestoredDraft(false);
+                                  setAllTaskFields(false);
+                                  setEditor({
+                                    ...editor,
+                                    data: {
+                                      ...blankTask,
+                                      status: editor.data.status,
+                                      parent_id: editor.data.parent_id,
+                                    },
+                                  });
+                                }}
+                              >
+                                {copy.discard}
+                              </KitButton>
                             </div>
-                          ) : (
-                            <Input
-                              id={"field-" + field.key}
-                              type={field.type || "text"}
-                              value={
-                                field.key === "labels" && Array.isArray(value)
-                                  ? value.join(", ")
-                                  : String(value ?? "")
-                              }
-                              required={field.required}
-                              min={field.type === "number" ? 0 : undefined}
-                              max={
-                                field.type === "number"
-                                  ? field.key === "capacity"
-                                    ? 100000
-                                    : 1000
-                                  : undefined
-                              }
-                              minLength={
-                                field.type === "password" && field.required
-                                  ? 12
-                                  : undefined
-                              }
-                              maxLength={
-                                field.key === "identifier"
-                                  ? 10
-                                  : field.type === "password"
-                                    ? 128
-                                    : 200
-                              }
-                              dir={
-                                ["email", "identifier", "password"].includes(
-                                  field.key,
-                                )
-                                  ? "ltr"
-                                  : undefined
-                              }
-                              onChange={(e) =>
-                                set(
-                                  field.key === "identifier"
-                                    ? e.target.value.toUpperCase()
-                                    : e.target.value,
-                                )
-                              }
-                            />
                           )}
                         </div>
-                      );
-                    })}
-              </div>
+                      )}
+
+                      {field("title")}
+                      {field("description")}
+                      <p className="workflow-note" id="task-description-hint">
+                        {copy.descriptionHint}
+                      </p>
+                      <div className="task-editor-properties">
+                        {field("status")}
+                        {field("priority")}
+                        {field("assignee_id")}
+                        {field("due_date")}
+                      </div>
+                      <details
+                        className="task-editor-more"
+                        open={allTaskFields}
+                        onToggle={(event) =>
+                          setAllTaskFields(event.currentTarget.open)
+                        }
+                      >
+                        <summary>
+                          {t("taskMoreDetails")}
+                          <ChevronDown size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="task-editor-secondary">
+                          {field("sprint_id")}
+                          {field("module_id")}
+                          {field("parent_id")}
+                          {field("recurrence")}
+                          {field("estimate")}
+                          {field("labels")}
+                        </div>
+                        <p className="workflow-note template-hint">
+                          {t("recurrenceHint")}
+                        </p>
+                      </details>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="form-grid">
+                  {!editor.data.accessOnly &&
+                    editorFields(editor).map((field) =>
+                      renderEditorField(field),
+                    )}
+                </div>
+              )}
               {editor.kind === "project" && (
                 <fieldset className="project-access-editor">
                   <legend>{t("projectAccess")}</legend>
@@ -3650,27 +3683,6 @@ function AppContent({
                   )}
                 </fieldset>
               )}
-              {editor.kind === "task" && (
-                <>
-                  <p className="workflow-note" id="task-description-hint">
-                    {copy.descriptionHint}
-                  </p>
-                  {editor.isNew && (
-                    <KitButton
-                      variant="Secondary"
-                      size="sm"
-                      aria-expanded={allTaskFields}
-                      onClick={() => setAllTaskFields((value) => !value)}
-                    >
-                      {copy.more}
-                    </KitButton>
-                  )}
-                  {editor.data.recurrence &&
-                    editor.data.recurrence !== "none" && (
-                      <p className="workflow-note">{t("recurrenceHint")}</p>
-                    )}
-                </>
-              )}
               {editor.kind === "project" && editor.isNew && (
                 <p className="workflow-note template-hint">
                   {t("templateHint")}
@@ -3696,6 +3708,11 @@ function AppContent({
                 </Button>
               </div>
             </form>
+          )}
+          {editor?.kind === "task" && (
+            <DialogClose aria-label={t("close")}>
+              <X size={18} aria-hidden="true" />
+            </DialogClose>
           )}
         </DialogContent>
       </Dialog>
@@ -3841,10 +3858,12 @@ function AppContent({
                   />
                   {detail.labels.length > 0 && (
                     <div className="labels">
-                      {detail.labels.map((l) => (
-                        <Badge variant="secondary" key={l}>
-                          {l}
-                        </Badge>
+                      {detail.labels.map((l, index) => (
+                        <TaskLabelBadge
+                          key={`${l}-${index}`}
+                          name={l}
+                          color={detail.label_colors?.[l]}
+                        />
                       ))}
                     </div>
                   )}
@@ -3983,17 +4002,189 @@ function AppContent({
     </div>
   );
 
-  function editorFields(e: Editor) {
-    type Field = {
-      key: string;
-      type?: string;
-      required?: boolean;
-      wide?: boolean;
-      nullable?: boolean;
-      options?: Option[];
+  function renderEditorField(field: EditorField, taskStyle = false) {
+    if (!editor) return null;
+    const value = editor.data[field.key];
+    const set = (next: unknown) => {
+      const data = { ...editor.data, [field.key]: next };
+      if (editor.kind === "task" && editor.isNew)
+        taskDrafts.current.set(taskDraftKey.current, data);
+      setEditor({ ...editor, data });
     };
-    const fields: Field[] = [];
-    const add = (key: string, extra: Omit<Field, "key"> = {}) =>
+    if (editor.kind === "page" && field.key === "body") {
+      return (
+        <div key={field.key} className="field wide">
+          <DocumentEditor
+            locale={locale}
+            label={t("body")}
+            value={String(value ?? "")}
+            onChange={set}
+          />
+        </div>
+      );
+    }
+    const Icon = taskStyle ? taskFieldIcons[field.key] : undefined;
+    const taskClass =
+      taskStyle && (field.key === "title" || field.key === "description")
+        ? ` task-editor-${field.key}`
+        : "";
+    const className = taskStyle
+      ? `field task-editor-field${taskClass}`
+      : field.wide
+        ? "field wide"
+        : "field";
+    const invalid = taskStyle && field.key === "title" && taskTitleInvalid;
+    return (
+      <div key={field.key} className={className}>
+        <Label htmlFor={"field-" + field.key}>
+          {Icon && <Icon size={16} aria-hidden="true" />}
+          {taskStyle && field.key === "labels"
+            ? taskLabelTitle(locale)
+            : t(field.key)}
+        </Label>
+        {taskStyle && field.key === "labels" ? (
+          <TaskLabelsEditor
+            id="field-labels"
+            locale={locale}
+            labels={
+              Array.isArray(value)
+                ? value
+                : typeof value === "string"
+                  ? value
+                      .split(/[,،]/)
+                      .map((item) => item.trim())
+                      .filter(Boolean)
+                  : []
+            }
+            colors={
+              (editor.data.label_colors as
+                Record<string, string> | undefined) ?? {}
+            }
+            onChange={(labels, colors) => {
+              const data = { ...editor.data, labels, label_colors: colors };
+              if (editor.isNew)
+                taskDrafts.current.set(taskDraftKey.current, data);
+              setEditor({ ...editor, data });
+            }}
+          />
+        ) : taskStyle && field.key === "due_date" ? (
+          <TaskDatePicker
+            id={"field-" + field.key}
+            label={t(field.key)}
+            locale={locale}
+            value={typeof value === "string" ? value : ""}
+            onChange={set}
+          />
+        ) : field.options ? (
+          <Picker
+            value={String(
+              value ||
+                (field.key === "template"
+                  ? "blank"
+                  : field.key === "recurrence"
+                    ? "none"
+                    : ""),
+            )}
+            onChange={(v) => set(v)}
+            options={
+              taskStyle && field.key === "status"
+                ? field.options.map((option) => ({
+                    ...option,
+                    icon: statusIcons[option.id],
+                  }))
+                : field.options
+            }
+            label={t(field.key)}
+            empty={field.nullable ? t("none") : undefined}
+          />
+        ) : field.type === "textarea" ? (
+          <Textarea
+            id={"field-" + field.key}
+            aria-describedby={taskStyle ? "task-description-hint" : undefined}
+            rows={field.key === "body" ? 12 : taskStyle ? 2 : 4}
+            value={String(value || "")}
+            maxLength={30000}
+            onChange={(event) => set(event.target.value)}
+          />
+        ) : field.type === "checkbox" ? (
+          <div className="checkbox-field">
+            <input
+              id={"field-" + field.key}
+              type="checkbox"
+              checked={!!value}
+              onChange={(event) => set(event.target.checked)}
+            />
+            <span>{t(field.key)}</span>
+          </div>
+        ) : (
+          <Input
+            id={"field-" + field.key}
+            type={field.type || "text"}
+            value={
+              field.key === "labels" && Array.isArray(value)
+                ? value.join(", ")
+                : String(value ?? "")
+            }
+            required={field.required}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? "task-title-error" : undefined}
+            min={field.type === "number" ? 0 : undefined}
+            max={
+              field.type === "number"
+                ? field.key === "capacity"
+                  ? 100000
+                  : 1000
+                : undefined
+            }
+            minLength={
+              field.type === "password" && field.required ? 12 : undefined
+            }
+            maxLength={
+              field.key === "identifier"
+                ? 10
+                : field.type === "password"
+                  ? 128
+                  : 200
+            }
+            dir={
+              ["email", "identifier", "password"].includes(field.key)
+                ? "ltr"
+                : undefined
+            }
+            onInvalid={(event) => {
+              if (taskStyle && field.key === "title") {
+                event.preventDefault();
+                setTaskTitleInvalid(true);
+                event.currentTarget.focus();
+              }
+            }}
+            onChange={(event) => {
+              if (
+                taskStyle &&
+                field.key === "title" &&
+                event.target.value.trim()
+              )
+                setTaskTitleInvalid(false);
+              set(
+                field.key === "identifier"
+                  ? event.target.value.toUpperCase()
+                  : event.target.value,
+              );
+            }}
+          />
+        )}
+        {invalid && (
+          <p id="task-title-error" className="task-editor-error" role="alert">
+            {t("taskTitleRequired")}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  function editorFields(e: Editor) {
+    const fields: EditorField[] = [];
+    const add = (key: string, extra: Omit<EditorField, "key"> = {}) =>
       fields.push({ key, ...extra });
     if (
       [

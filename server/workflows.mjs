@@ -191,7 +191,7 @@ export function mountWorkflows(
       )
       .get(p.id).sequence;
     db.prepare(
-      "INSERT INTO tasks(id,project_id,number,title,description,status,priority,assignee_id,sprint_id,module_id,parent_id,labels,due_date,estimate,created_by,recurrence,recurrence_source_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO tasks(id,project_id,number,title,description,status,priority,assignee_id,sprint_id,module_id,parent_id,labels,label_colors,due_date,estimate,created_by,recurrence,recurrence_source_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).run(
       tid,
       p.id,
@@ -205,6 +205,13 @@ export function mountWorkflows(
       v.module_id,
       v.parent_id,
       JSON.stringify(v.labels),
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(v.label_colors || {}).filter(([label]) =>
+            v.labels.includes(label),
+          ),
+        ),
+      ),
       v.due_date,
       v.estimate,
       req.user.id,
@@ -668,7 +675,7 @@ export function mountWorkflows(
           )
           .get(p.id).sequence;
         db.prepare(
-          "INSERT INTO tasks(id,project_id,number,title,description,status,priority,assignee_id,sprint_id,module_id,labels,due_date,estimate,created_by,recurrence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO tasks(id,project_id,number,title,description,status,priority,assignee_id,sprint_id,module_id,labels,label_colors,due_date,estimate,created_by,recurrence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         ).run(
           maps.tasks.get(t.id),
           p.id,
@@ -681,6 +688,13 @@ export function mountWorkflows(
           v.sprint_id,
           v.module_id,
           JSON.stringify(v.labels),
+          JSON.stringify(
+            Object.fromEntries(
+              Object.entries(v.label_colors || {}).filter(([label]) =>
+                v.labels.includes(label),
+              ),
+            ),
+          ),
           v.due_date,
           v.estimate,
           req.user.id,

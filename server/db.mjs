@@ -37,6 +37,7 @@ export function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS sprint_history(sprint_id TEXT NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,day TEXT NOT NULL,scope_points INTEGER NOT NULL,remaining_points INTEGER NOT NULL,completed_items INTEGER NOT NULL,PRIMARY KEY(sprint_id,day));`);
   // Additive, idempotent migrations retain all existing work and user accounts.
   for (const [table, column, definition] of [
+    ["tasks", "label_colors", "TEXT NOT NULL DEFAULT '{}'"],
     ["tasks", "recurrence", "TEXT NOT NULL DEFAULT 'none'"],
     [
       "tasks",
