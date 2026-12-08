@@ -1,6 +1,6 @@
 {
   "name": "@taskorbit/mcp",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "type": "module",
   "description": "Connect MCP agents to your self-hosted TaskOrbit server",
   "license": "MIT",
