@@ -1,0 +1,80 @@
+name: Publish TaskOrbit web
+
+on:
+  workflow_dispatch:
+    inputs:
+      main_sha:
+        description: Full SHA of main to publish
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: taskorbit-web-release
+  cancel-in-progress: false
+
+jobs:
+  web:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release source and preserve desktop updates
+        id: release
+        env:
+          EXPECTED_SHA: ${{ inputs.main_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$EXPECTED_SHA" == "$GITHUB_SHA" ]]
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$(printf '%s\n' "v$version" "$latest" | sort -V | tail -1)" == "v$version" && "v$version" != "$latest" ]]
+          [[ -z "$(git ls-remote --tags origin "refs/tags/v$version")" ]]
+          gh release download "$latest" --pattern latest.json --dir "$RUNNER_TEMP"
+          jq -e --arg prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/" '
+            (.platforms | type == "object" and length > 0) and
+            all(.platforms[]; (.signature | type == "string" and length > 0) and (.url | startswith($prefix)))
+          ' "$RUNNER_TEMP/latest.json" > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$GITHUB_REPOSITORY:v$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.release.outputs.image }}
+          cache-from: type=gha,scope=taskorbit-web
+          cache-to: type=gha,scope=taskorbit-web,mode=max
+      - name: Verify the published web image
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          docker run --rm -d --name taskorbit-web -p 127.0.0.1:4310:4310 "$IMAGE"
+          trap 'docker stop taskorbit-web' EXIT
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4310/api/health |
+            jq -e --arg version "$VERSION" '.status == "ok" and .version == $version'
+          curl -fsS http://127.0.0.1:4310/ -o /tmp/taskorbit-web.html
+          asset=$(sed -n 's/.*src="\(\/assets\/[^\"]*\.js\)".*/\1/p' /tmp/taskorbit-web.html | head -1)
+          [[ -n "$asset" ]]
+          curl -fsS "http://127.0.0.1:4310$asset" -o /dev/null
+      - name: Publish web version for the server updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          gh release create "v$VERSION" "$RUNNER_TEMP/latest.json" --target "$GITHUB_SHA" --latest \
+            --title "TaskOrbit v$VERSION · Web" \
+            --notes 'Web/server update. The Linux amd64 web image was verified through HTTP. The Linux arm64 image was built. Desktop and Android installers and signatures were not rebuilt. The previous signed desktop updater manifest is retained.'

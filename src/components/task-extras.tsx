@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Paperclip, Download, X, Link2, FileText } from "lucide-react";
 import { api, type Task } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { maxAttachmentSize, uploadTaskAttachment } from "@/components/task-editor-attachments";
 import { messages, type Locale, type MessageKey } from "@/lib/i18n";
 import { collaborationMessages } from "@/lib/collaboration-i18n";
 import {
@@ -76,22 +77,13 @@ export function TaskExtras({
     setTarget("");
   }, [task.id]);
   async function upload(file: File) {
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size > maxAttachmentSize) {
       onError(new Error(t("maxFileSize")));
       return;
     }
     setBusy(true);
     try {
-      const r = await fetch(`/api/tasks/${task.id}/attachments`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-File-Name": encodeURIComponent(file.name),
-        },
-        body: file,
-      });
-      const v = await r.json();
-      if (!r.ok) throw new Error(v.error);
+      await uploadTaskAttachment(task.id, file);
       await load();
     } catch (e) {
       onError(e);

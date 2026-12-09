@@ -1303,3 +1303,53 @@ test("recovery provides administrator help when mail is not configured", async (
     page.getByRole("button", { name: "Sign in", exact: true }),
   ).toBeVisible();
 });
+
+test("large boards bound rendered cards and search all tasks", async ({ page, request }, info) => {
+  const { project, ws } = await workspace(page, request, `${info.project.name}-large-board`, false);
+  for (let i = 0; i < 80; i++) {
+    const result = await request.post(`/api/projects/${project.id}/tasks`, {
+      data: { title: `Large board task ${String(i).padStart(3, "0")}`, status: "todo", priority: "medium" },
+    });
+    expect(result.status()).toBe(201);
+  }
+  await page.goto("/");
+  if ((page.viewportSize()?.width || 1280) < 760) await page.locator(".mobile-toggle").click();
+  await page.getByRole("combobox", { name: "Workspace", exact: true }).click();
+  await page.getByRole("option", { name: ws.name, exact: true }).click();
+  await page.locator(".project-nav").getByRole("button", { name: project.name, exact: true }).click();
+  const column = page.locator("#board-column-todo");
+  await expect(column.locator(".task-card")).toHaveCount(24);
+  await column.getByRole("button", { name: "Next tasks" }).click();
+  await expect(column.getByRole("button", { name: /Large board task 055/ })).toBeVisible();
+  await expect(column.locator(".task-card")).toHaveCount(24);
+  await page.locator(".search-box input").fill("Large board task 000");
+  await expect(column.getByRole("button", { name: /Large board task 000/ })).toBeVisible();
+  await expect(column.locator(".task-card")).toHaveCount(1);
+});
+
+test("new tasks preview and save queued attachments with a retry after partial upload", async ({ page, request }, info) => {
+  const { project } = await workspace(page, request, `${info.project.name}-editor-attachments`);
+  await page.locator(".page-header").getByRole("button", { name: "New work item", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("#field-title").fill("Task with queued files");
+  const picker = dialog.locator('input[type="file"]');
+  const invalidName = "a".repeat(181) + ".txt";
+  await picker.setInputFiles([
+    { name: "image.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=", "base64") },
+    { name: invalidName, mimeType: "text/plain", buffer: Buffer.from("retry me") },
+    { name: "remove.txt", mimeType: "text/plain", buffer: Buffer.from("remove me") },
+  ]);
+  await expect.poll(() => dialog.locator(".attachment-preview img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+  await dialog.getByRole("button", { name: /Remove attachment · remove.txt/ }).click();
+  await expect(dialog.getByText("remove.txt")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(`Could not attach file · ${invalidName}`);
+  await dialog.getByRole("button", { name: `Remove attachment · ${invalidName}` }).click();
+  await picker.setInputFiles({ name: "retry.txt", mimeType: "text/plain", buffer: Buffer.from("retry me") });
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const tasks = await (await request.get(`/api/projects/${project.id}/tasks`)).json();
+  expect(tasks).toHaveLength(1);
+  const files = await (await request.get(`/api/tasks/${tasks[0].id}/attachments`)).json();
+  expect(files.map((file: { name: string }) => file.name).sort()).toEqual(["image.png", "retry.txt"]);
+});
