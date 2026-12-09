@@ -13,6 +13,8 @@ import { version as appVersion } from "../package.json";
 import { Updates, WebUpdateNotice } from "./components/updates";
 import { EntryShell } from "./components/entry-shell";
 import { BoardViewport } from "./components/board-viewport";
+import { TaskPage } from "./components/task-page";
+import { TaskEditorAttachments, uploadTaskAttachment } from "./components/task-editor-attachments";
 import { TaskDatePicker } from "./components/task-date-picker";
 import {
   TaskLabelBadge,
@@ -180,6 +182,7 @@ type Editor = {
     | "member";
   data: Record<string, unknown>;
   isNew: boolean;
+  files?: File[];
 };
 type Option = { id: string; name: string; icon?: LucideIcon };
 type EditorField = {
@@ -1081,18 +1084,14 @@ function AppContent({
   }
   const optionList = (values: string[]) =>
     values.map((id) => ({ id, name: t(id) }));
+  const peopleById = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
   const taskPeople = (task: Task) =>
     task.assignee_ids
-      .map(
-        (id) =>
-          members.find((m) => m.id === id) ||
-          (user?.id === id ? user : undefined),
-      )
+      .map((id) => peopleById.get(id) || (user?.id === id ? user : undefined))
       .filter((member): member is User => !!member);
-  const taskAssignees = (task: Task) =>
-    new Intl.ListFormat(locale).format(
-      taskPeople(task).map((person) => person.name),
-    );
+  const peopleFormatter = useMemo(() => new Intl.ListFormat(locale), [locale]);
+  const checklistCount = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const taskAssignees = (task: Task) => peopleFormatter.format(taskPeople(task).map((person) => person.name));
   async function changePhoto(file?: File) {
     setBusy(true);
     setError("");
@@ -1144,6 +1143,15 @@ function AppContent({
       ),
     [filters, tasks, projectIdentifier],
   );
+  const tasksByStatus = useMemo(() => {
+    const groups = new Map<string, Task[]>(statuses.map((status) => [status, []]));
+    for (const task of filtered) groups.get(task.status)?.push(task);
+    return groups;
+  }, [filtered]);
+  const timelineTasks = useMemo(() => mode === "timeline"
+    ? [...filtered].sort((a, b) => (a.due_date || "").localeCompare(b.due_date || ""))
+    : [], [filtered, mode]);
+  const taskPageKey = `${pid}:${JSON.stringify(filters)}`;
   useEffect(() => {
     setBulkSelection((current) => {
       if (!current?.size) return current;
@@ -1155,12 +1163,10 @@ function AppContent({
   const complete = tasks.filter((x) => x.status === "done").length,
     percent = tasks.length ? Math.round((complete / tasks.length) * 100) : 0,
     activeSprint = sprints.find((s) => s.status === "active");
-  const overdue = tasks.filter(
-    (x) =>
-      x.due_date &&
-      x.due_date < today() &&
-      !["done", "cancelled"].includes(x.status),
-  );
+  const currentDay = today();
+  const overdue = useMemo(() => new Set(tasks.filter((task) =>
+    task.due_date && task.due_date < currentDay && task.status !== "done" && task.status !== "cancelled"
+  ).map((task) => task.id)), [tasks, currentDay]);
   const formatDate = (d: string | null) =>
     formatDisplayDate(d, locale) ?? (d ? "–" : t("noDeadline"));
   const open = (
@@ -1271,8 +1277,25 @@ function AppContent({
         method = "PUT";
       }
       const result = await api<Record<string, unknown>>(url, method, body);
-      if (kind === "task" && isNew)
-        taskDrafts.current.delete(taskDraftKey.current);
+      if (kind === "task") {
+        if (isNew) taskDrafts.current.delete(taskDraftKey.current);
+        const files = editor.files ?? [];
+        for (const [index, file] of files.entries()) {
+          try {
+            await uploadTaskAttachment(result.id as string, file);
+          } catch (error) {
+            const saved = result as unknown as Task;
+            setTasks((current) => current.some((item) => item.id === saved.id)
+              ? current.map((item) => item.id === saved.id ? saved : item)
+              : [saved, ...current]);
+            setDetail((current) => current?.id === saved.id ? saved : current);
+            setEditor({ ...editor, isNew: false, data: result, files: files.slice(index) });
+            const reason = error instanceof Error ? ` (${error.message})` : "";
+            setError(`${collaborationMessages[locale].attachmentSaveFailed} · ${file.name}${reason}`);
+            return;
+          }
+        }
+      }
       setEditor(null);
       if (kind === "password") {
         setUser(null);
@@ -1467,7 +1490,7 @@ function AppContent({
     );
   const taskCard = (task: Task) => {
     const checks = taskChecklist(task.description);
-    const checklistCount = new Intl.NumberFormat(locale);
+    const people = taskPeople(task);
     return (
       <article
         key={task.id}
@@ -1518,7 +1541,7 @@ function AppContent({
             {task.due_date && (
               <span
                 className={
-                  overdue.some((o) => o.id === task.id) ? "overdue" : ""
+                  overdue.has(task.id) ? "overdue" : ""
                 }
               >
                 <Clock size={12} />
@@ -1527,15 +1550,15 @@ function AppContent({
             )}
             <span
               className="task-avatars"
-              title={taskAssignees(task) || t("unassigned")}
+              title={peopleFormatter.format(people.map((person) => person.name)) || t("unassigned")}
             >
-              {taskPeople(task)
+              {people
                 .slice(0, 3)
                 .map((person) => (
                   <Avatar key={person.id} person={person} />
                 ))}
-              {taskPeople(task).length > 3 && (
-                <span className="avatar">+{taskPeople(task).length - 3}</span>
+              {people.length > 3 && (
+                <span className="avatar">+{people.length - 3}</span>
               )}
             </span>
           </span>
@@ -2397,7 +2420,7 @@ function AppContent({
                     {[
                       [t("total"), tasks.length, CheckCheck],
                       [t("progress"), `${percent}%`, Orbit],
-                      [t("overdue"), overdue.length, Clock],
+                      [t("overdue"), overdue.size, Clock],
                       [
                         t("unassigned"),
                         tasks.filter(
@@ -2739,11 +2762,7 @@ function AppContent({
                             <span className={`row-dot dot-${status}`} />
                             {t(status)}
                             <span>
-                              {
-                                filtered.filter(
-                                  (task) => task.status === status,
-                                ).length
-                              }
+                              {tasksByStatus.get(status)?.length ?? 0}
                             </span>
                           </button>
                         ))}
@@ -2783,7 +2802,7 @@ function AppContent({
                               <span className={`row-dot dot-${s}`} />
                               <h2>{t(s)}</h2>
                               <span>
-                                {filtered.filter((x) => x.status === s).length}
+                                {tasksByStatus.get(s)?.length ?? 0}
                               </span>
                               {writable && (
                                 <Button
@@ -2797,9 +2816,11 @@ function AppContent({
                               )}
                             </div>
                             <div className="column-items">
-                              {filtered
-                                .filter((x) => x.status === s)
-                                .map(taskCard)}
+                              {(!compact || mobileStatus === s) && (
+                                <TaskPage key={taskPageKey} items={tasksByStatus.get(s) ?? []} pageSize={24} locale={locale}>
+                                  {(pageItems, controls) => <>{controls}{pageItems.map(taskCard)}</>}
+                                </TaskPage>
+                              )}
                               {writable && (
                                 <Button
                                   variant="ghost"
@@ -2816,7 +2837,8 @@ function AppContent({
                       </BoardViewport>
                     </div>
                   ) : mode === "list" ? (
-                    <div className="table-wrap task-table">
+                    <TaskPage key={taskPageKey} items={filtered} pageSize={50} locale={locale}>
+                      {(pageItems, controls) => <>{controls}<div className="table-wrap task-table">
                       <table>
                         <thead>
                           <tr>
@@ -2829,7 +2851,7 @@ function AppContent({
                           </tr>
                         </thead>
                         <tbody>
-                          {filtered.map((task) => (
+                          {pageItems.map((task) => (
                             <tr
                               key={task.id}
                               data-selected={
@@ -2868,24 +2890,29 @@ function AppContent({
                         </tbody>
                       </table>
                     </div>
+                      </>}
+                    </TaskPage>
                   ) : (
-                    <div className="timeline-list">
-                      {[...new Set(filtered.map((x) => x.due_date || ""))]
-                        .sort()
-                        .map((date) => (
-                          <section key={date}>
-                            <h3>
-                              <CalendarDays size={18} />
-                              {formatDate(date || null)}
-                            </h3>
-                            <div>
-                              {filtered
-                                .filter((x) => (x.due_date || "") === date)
-                                .map(taskCard)}
-                            </div>
-                          </section>
-                        ))}
-                    </div>
+                    <TaskPage key={taskPageKey} items={timelineTasks} pageSize={40} locale={locale}>
+                      {(pageItems, controls) => {
+                        const groups = new Map<string, Task[]>();
+                        for (const task of pageItems) {
+                          const date = task.due_date || "";
+                          const group = groups.get(date);
+                          if (group) group.push(task);
+                          else groups.set(date, [task]);
+                        }
+                        return <div className="timeline-list">
+                          {controls}
+                          {[...groups].map(([date, group]) => (
+                            <section key={date}>
+                              <h3><CalendarDays size={18} />{formatDate(date || null)}</h3>
+                              <div>{group.map(taskCard)}</div>
+                            </section>
+                          ))}
+                        </div>;
+                      }}
+                    </TaskPage>
                   )}
                   {views.length > 0 && (
                     <div className="saved-views">
@@ -3587,6 +3614,8 @@ function AppContent({
                         {field("assignee_id")}
                         {field("due_date")}
                       </div>
+                      <TaskEditorAttachments locale={locale} files={editor.files ?? []} busy={busy}
+                        onChange={(files) => setEditor((current) => current?.kind === "task" ? { ...current, files } : current)} />
                       <details
                         className="task-editor-more"
                         open={allTaskFields}
