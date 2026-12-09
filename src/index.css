@@ -26,28 +26,30 @@
   --radius-xl: var(--corner-xl);
 }
 :root {
-  /* Semantic roles from Madar: https://madar-design-system.vercel.app/foundations/colors */
-  --background: #f6f3ef;
-  --foreground: #08121c;
-  --card: #fff;
-  --primary: #08121c;
-  --primary-hover: #273038;
-  --primary-active: #464d55;
-  --primary-foreground: #f6f3ef;
-  --brand: #ffc1a8;
-  --accent: #9bb4c5;
-  --accent-foreground: #08121c;
-  --secondary: #dee6ec;
-  --muted: #5c6268; /* Stronger contrast for small text on Madar's mist surface. */
-  --border: #d7d5d1;
-  --border-strong: #84898e;
-  --ring: #464d55;
+  /* Mercury-inspired stone surfaces and warm mineral accents. */
+  --background: #f3f1ed;
+  --foreground: #222629;
+  --card: #fffdfa;
+  --primary: #86513d;
+  --primary-hover: #6f402f;
+  --primary-active: #5b3326;
+  --primary-foreground: #fff;
+  --brand: #bd9e82;
+  --accent: #d3c4b5;
+  --accent-foreground: #222629;
+  --secondary: #e8dfd5;
+  --secondary-hover: #ddd0c2;
+  --secondary-active: #d3c3b4;
+  --muted: #625f5b;
+  --border: #d9d3cd;
+  --border-strong: #948d86;
+  --ring: #86513d;
   --sidebar: color-mix(in srgb, var(--background) 78%, var(--secondary));
   --destructive: #b42318;
   --destructive-foreground: #fff;
   --status-success: #177245;
   --status-warning: #835500;
-  --status-info: #285c7a;
+  --status-info: #315f9f;
   --corner-sm: 8px;
   --corner-md: 12px;
   --corner-lg: 20px;
@@ -60,23 +62,28 @@
   font-synthesis: none;
 }
 .dark {
-  --background: #08121c;
-  --foreground: #f6f3ef;
-  --card: #273038;
-  --primary: #ffc1a8;
-  --primary-hover: #ffe0d4;
-  --primary-active: #d5a18c;
-  --primary-foreground: #08121c;
-  --secondary: #1f2427;
-  --muted: #bccdd8;
-  --border: #464d55;
-  --border-strong: #9a9895;
-  --ring: #ffc1a8;
+  --background: #151617;
+  --foreground: #f2efeb;
+  --card: #28292a;
+  --primary: #e2b79c;
+  --primary-hover: #f0cbb3;
+  --primary-active: #cd9c80;
+  --primary-foreground: #251813;
+  --brand: #ba9b80;
+  --accent: #aa9481;
+  --accent-foreground: #101d30;
+  --secondary: #413833;
+  --secondary-hover: #51453d;
+  --secondary-active: #605047;
+  --muted: #c8c0b8;
+  --border: #55514d;
+  --border-strong: #aaa099;
+  --ring: #e2b79c;
   --destructive: #ffb4a8;
   --destructive-foreground: #08121c;
   --status-success: #a6e3b3;
   --status-warning: #ffd38a;
-  --status-info: #b5d9f1;
+  --status-info: #a8c9fa;
   color-scheme: dark;
 }
 * {
