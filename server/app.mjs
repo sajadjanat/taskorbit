@@ -156,7 +156,7 @@ export function createApp({
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           fontSrc: ["'self'"],
-          imgSrc: ["'self'", "data:"],
+          imgSrc: ["'self'", "data:", "blob:"],
           connectSrc: ["'self'"],
           upgradeInsecureRequests: secure ? [] : null,
         },
@@ -345,20 +345,23 @@ export function createApp({
   const taskParticipants = db.prepare(
     "SELECT user_id FROM task_participants WHERE task_id=? ORDER BY rowid",
   );
-  const decode = (t) => ({
+  const decodeTask = (t, creatorName, participants) => ({
     ...t,
     labels: JSON.parse(t.labels),
     label_colors: JSON.parse(t.label_colors),
-    created_by_name: taskCreator.get(t.created_by)?.name ?? null,
+    created_by_name: creatorName === undefined
+      ? taskCreator.get(t.created_by)?.name ?? null
+      : creatorName,
     assignee_ids: [
       ...new Set(
         [
           t.assignee_id,
-          ...taskParticipants.all(t.id).map((u) => u.user_id),
+          ...(participants ?? taskParticipants.all(t.id).map((u) => u.user_id)),
         ].filter(Boolean),
       ),
     ],
   });
+  const decode = (task) => decodeTask(task);
   const projectMembers = db.prepare(
     "SELECT user_id FROM project_members WHERE project_id=? ORDER BY user_id",
   );
@@ -1046,12 +1049,25 @@ export function createApp({
   });
   app.get("/api/projects/:pid/tasks", (req, res) => {
     project(req, req.params.pid);
-    res.json(
-      db
-        .prepare("SELECT * FROM tasks WHERE project_id=? ORDER BY number DESC")
-        .all(req.params.pid)
-        .map(decode),
-    );
+    const rows = db.prepare(`
+      SELECT tasks.*, users.name AS creator_name
+      FROM tasks LEFT JOIN users ON users.id = tasks.created_by
+      WHERE tasks.project_id=? ORDER BY tasks.number DESC
+    `).all(req.params.pid);
+    const participantsByTask = new Map();
+    const participants = db.prepare(`
+      SELECT task_participants.task_id, task_participants.user_id
+      FROM tasks JOIN task_participants ON tasks.id = task_participants.task_id
+      WHERE tasks.project_id=? ORDER BY task_participants.rowid
+    `).all(req.params.pid);
+    for (const { task_id, user_id } of participants) {
+      const users = participantsByTask.get(task_id);
+      if (users) users.push(user_id);
+      else participantsByTask.set(task_id, [user_id]);
+    }
+    res.json(rows.map(({ creator_name, ...task }) =>
+      decodeTask(task, creator_name, participantsByTask.get(task.id) ?? []),
+    ));
   });
   app.get("/api/tasks/:tid", (req, res) =>
     res.json(decode(task(req, req.params.tid))),
