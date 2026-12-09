@@ -22,18 +22,24 @@ export function parseDisplayDate(value: unknown): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 export function formatDisplayDate(
   value: unknown,
   locale: Locale,
 ): string | null {
   const date = parseDisplayDate(value);
   if (!date) return null;
-  return new Intl.DateTimeFormat(dateLocales[locale], {
-    dateStyle: "medium",
-    // A calendar date has no offset and should appear on the same day everywhere.
-    timeZone:
-      typeof value === "string" && value.trim().length === 10
-        ? "UTC"
-        : undefined,
-  }).format(date);
+  // Calendar dates always appear on the same day. Timestamps use local time.
+  const utc = typeof value === "string" && value.trim().length === 10;
+  const key = `${locale}:${utc}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(dateLocales[locale], {
+      dateStyle: "medium",
+      timeZone: utc ? "UTC" : undefined,
+    });
+    dateFormatters.set(key, formatter);
+  }
+  return formatter.format(date);
 }
