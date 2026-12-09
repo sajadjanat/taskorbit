@@ -63,8 +63,8 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           docker run --rm -d --name taskorbit-web -p 127.0.0.1:4310:4310 "$IMAGE"
-          trap 'docker stop taskorbit-web' EXIT
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4310/api/health |
+          trap 'docker logs --tail 30 taskorbit-web; docker stop taskorbit-web' EXIT
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:4310/api/health |
             jq -e --arg version "$VERSION" '.status == "ok" and .version == $version'
           curl -fsS http://127.0.0.1:4310/ -o /tmp/taskorbit-web.html
           asset=$(sed -n 's/.*src="\(\/assets\/[^\"]*\.js\)".*/\1/p' /tmp/taskorbit-web.html | head -1)
