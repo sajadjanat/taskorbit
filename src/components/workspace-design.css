@@ -1932,3 +1932,39 @@
   color: var(--muted);
   font-size: 11px;
 }
+
+.task-page-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-block: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-editor-attachments {
+  margin-block-end: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner-md);
+  background: color-mix(in srgb, var(--secondary) 34%, transparent);
+}
+
+.task-editor-attachments-heading,
+.task-editor-attachments-heading > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-editor-attachments-heading {
+  justify-content: space-between;
+}
+
+.task-editor-attachments .attachment-grid {
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+}
