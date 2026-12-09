@@ -1333,22 +1333,19 @@ test("new tasks preview and save queued attachments with a retry after partial u
   const dialog = page.getByRole("dialog");
   await dialog.locator("#field-title").fill("Task with queued files");
   const picker = dialog.locator('input[type="file"]');
+  const invalidName = "a".repeat(181) + ".txt";
   await picker.setInputFiles([
     { name: "image.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=", "base64") },
-    { name: "retry.txt", mimeType: "text/plain", buffer: Buffer.from("retry me") },
+    { name: invalidName, mimeType: "text/plain", buffer: Buffer.from("retry me") },
     { name: "remove.txt", mimeType: "text/plain", buffer: Buffer.from("remove me") },
   ]);
   await expect.poll(() => dialog.locator(".attachment-preview img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
   await dialog.getByRole("button", { name: /Remove attachment · remove.txt/ }).click();
   await expect(dialog.getByText("remove.txt")).toHaveCount(0);
-  await page.route("**/api/tasks/*/attachments", async (route) => {
-    if (route.request().headers()["x-file-name"] === "retry.txt") {
-      await route.fulfill({ status: 503, json: { error: "Simulated failure" } });
-    } else await route.continue();
-  });
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("Could not attach file · retry.txt");
-  await page.unroute("**/api/tasks/*/attachments");
+  await expect(dialog.getByRole("alert")).toContainText(`Could not attach file · ${invalidName}`);
+  await dialog.getByRole("button", { name: `Remove attachment · ${invalidName}` }).click();
+  await picker.setInputFiles({ name: "retry.txt", mimeType: "text/plain", buffer: Buffer.from("retry me") });
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   const tasks = await (await request.get(`/api/projects/${project.id}/tasks`)).json();
