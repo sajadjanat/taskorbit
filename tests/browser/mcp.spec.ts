@@ -47,12 +47,13 @@ test("MCP settings create a token once, generate agent configs and revoke access
   await expect(
     panel.getByRole("heading", { name: "AI integrations · MCP" }),
   ).toBeVisible();
+  const mercuryDarkPrimary = "rgb(226, 183, 156)";
   await expect(
     page.getByRole("tab", { name: "Integrations", exact: true }),
-  ).toHaveCSS("color", "rgb(255, 193, 168)");
+  ).toHaveCSS("color", mercuryDarkPrimary);
   await expect(panel.getByRole("button", { name: "Create token" })).toHaveCSS(
     "background-color",
-    "rgb(255, 193, 168)",
+    mercuryDarkPrimary,
   );
   const results = panel.locator(".mcp-token-results");
   await expect(results).toHaveAttribute("aria-busy", "true");
